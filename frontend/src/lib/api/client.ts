@@ -127,12 +127,17 @@ export interface StoredSession {
   micDist: string;
 }
 
+function getSessionStorage(): Storage | null {
+  if (typeof sessionStorage === 'undefined') return null;
+  return sessionStorage;
+}
+
 export function saveSession(s: StoredSession) {
-  sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(s));
+  getSessionStorage()?.setItem(SESSION_STORAGE_KEY, JSON.stringify(s));
 }
 
 export function loadSession(): StoredSession | null {
-  const raw = sessionStorage.getItem(SESSION_STORAGE_KEY);
+  const raw = getSessionStorage()?.getItem(SESSION_STORAGE_KEY);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as StoredSession;
@@ -142,5 +147,5 @@ export function loadSession(): StoredSession | null {
 }
 
 export function clearSession() {
-  sessionStorage.removeItem(SESSION_STORAGE_KEY);
+  getSessionStorage()?.removeItem(SESSION_STORAGE_KEY);
 }

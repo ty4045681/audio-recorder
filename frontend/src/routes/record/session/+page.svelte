@@ -1,32 +1,44 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
+  import { toast } from 'svelte-sonner';
   import {
     api,
     clearSession,
     loadSession,
     type HistoryItem,
     type ProgressResponse,
+    type StoredSession,
     type TaskResponse
   } from '$lib/api/client';
+  import type { CategoryConfig } from '$lib/recorder/lingua';
   import TaskCard from '$lib/components/TaskCard.svelte';
   import SamplePlayer from '$lib/components/SamplePlayer.svelte';
   import RecordControls from '$lib/components/RecordControls.svelte';
   import ProgressPanel from '$lib/components/ProgressPanel.svelte';
   import HistoryList from '$lib/components/HistoryList.svelte';
   import GuidelinesAccordion from '$lib/components/GuidelinesAccordion.svelte';
+  import { Button } from '$lib/components/ui/button/index.js';
+  import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card/index.js';
 
-  let session = loadSession();
+  const genderLabels: Record<string, string> = {
+    male: '男',
+    female: '女'
+  };
+
+  let session = $state<StoredSession | null>(null);
   let progress = $state<ProgressResponse | null>(null);
   let task = $state<TaskResponse | null>(null);
   let history = $state<HistoryItem[]>([]);
   let legend = $state('');
+  let categories = $state<Record<string, CategoryConfig>>({});
   let blob = $state<Blob | null>(null);
   let submitting = $state(false);
-  let toast = $state<{ type: 'ok' | 'err'; text: string } | null>(null);
   let loading = $state(true);
+  let recorderRef = $state<RecordControls | null>(null);
 
   onMount(async () => {
+    session = loadSession();
     if (!session) {
       await goto('/record');
       return;
@@ -34,9 +46,10 @@
     try {
       const cfg = await api.getConfig();
       legend = cfg.category_legend;
+      categories = cfg.categories as Record<string, CategoryConfig>;
       await refresh();
     } catch (e) {
-      toast = { type: 'err', text: e instanceof Error ? e.message : '加载失败' };
+      toast.error(e instanceof Error ? e.message : '加载失败');
     } finally {
       loading = false;
     }
@@ -52,11 +65,10 @@
 
   async function submitRecording() {
     if (!session || !task?.category || !blob) {
-      toast = { type: 'err', text: '请先完成录音' };
+      toast.error('请先完成录音');
       return;
     }
     submitting = true;
-    toast = null;
     try {
       const res = await api.submitRecording(
         session.sessionId,
@@ -65,23 +77,26 @@
         blob
       );
       if (res.success) {
-        toast = { type: 'ok', text: res.message };
+        toast.success(res.message);
+        recorderRef?.reset();
         blob = null;
         await refresh();
       } else {
         const detail = res.errors.length ? res.errors.join('\n') : res.message;
-        toast = { type: 'err', text: detail };
+        toast.error(res.message, { description: detail !== res.message ? detail : undefined });
+        recorderRef?.reset();
+        blob = null;
       }
     } catch (e) {
-      toast = { type: 'err', text: e instanceof Error ? e.message : '提交失败' };
+      toast.error(e instanceof Error ? e.message : '提交失败');
     } finally {
       submitting = false;
     }
   }
 
   async function skipTask() {
+    recorderRef?.reset();
     blob = null;
-    toast = null;
     await refresh();
   }
 
@@ -97,24 +112,10 @@
   <div class="mb-4 flex items-center justify-between">
     <div class="text-sm text-slate-600">
       <span class="font-medium text-slate-900">{session.name}</span>
-      · {session.gender} · {session.age}
+      · {genderLabels[session.gender] ?? session.gender} · {session.age}
     </div>
-    <button type="button" class="btn-secondary text-xs" onclick={editInfo}>修改信息</button>
+    <Button variant="outline" size="sm" onclick={editInfo}>修改信息</Button>
   </div>
-
-  {#if toast}
-    <div
-      class="mb-4 rounded-lg border px-4 py-3 text-sm whitespace-pre-wrap"
-      class:border-emerald-200={toast.type === 'ok'}
-      class:bg-emerald-50={toast.type === 'ok'}
-      class:text-emerald-800={toast.type === 'ok'}
-      class:border-red-200={toast.type === 'err'}
-      class:bg-red-50={toast.type === 'err'}
-      class:text-red-800={toast.type === 'err'}
-    >
-      {toast.text}
-    </div>
-  {/if}
 
   <div class="grid gap-6 lg:grid-cols-[320px_1fr]">
     <aside class="space-y-4">
@@ -125,53 +126,54 @@
       </div>
     </aside>
 
-    <section class="space-y-4 pb-28 lg:pb-0">
-      <TaskCard
-        categoryLabel={task.category_label}
-        wakeWord={task.wake_word}
-        completed={task.completed}
-      />
-      <SamplePlayer src={task.sample_audio_url} />
+    <section class="space-y-4 pb-64 lg:pb-0">
+      {#key task.wake_word}
+        <TaskCard
+          categoryLabel={task.category_label}
+          wakeWord={task.wake_word}
+          completed={task.completed}
+        />
+        <SamplePlayer src={task.sample_audio_url} />
 
-      <div class="hidden lg:block">
-        <RecordControls disabled={task.completed || submitting} onblob={(b) => (blob = b)} />
-        <div class="mt-4 flex gap-2">
-          <button type="button" class="btn-secondary" disabled={task.completed} onclick={skipTask}>
-            跳过此条
-          </button>
-          <button
-            type="button"
-            class="btn-primary"
-            disabled={!blob || submitting || task.completed}
-            onclick={submitRecording}
+        {#if task.completed}
+          <Card class="border-emerald-200 bg-emerald-50">
+            <CardHeader>
+              <CardTitle class="text-emerald-800">感谢参与！</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <p class="text-sm text-emerald-700">您已完成全部采集任务，感谢您的贡献。</p>
+            </CardContent>
+          </Card>
+        {:else}
+          <RecordControls
+            sticky
+            bind:this={recorderRef}
+            category={task.category}
+            {categories}
+            disabled={submitting}
+            onblob={(b) => (blob = b)}
           >
-            {submitting ? '提交中…' : '✅ 提交本条录音'}
-          </button>
-        </div>
-      </div>
+            {#snippet actions()}
+              <Button variant="outline" size="sm" class="max-lg:flex-1 max-lg:text-xs" onclick={skipTask}>
+                跳过此条
+              </Button>
+              <Button
+                size="sm"
+                class="max-lg:flex-1 max-lg:text-xs"
+                disabled={!blob || submitting}
+                onclick={submitRecording}
+              >
+                {submitting ? '提交中…' : '✅ 提交本条录音'}
+              </Button>
+            {/snippet}
+          </RecordControls>
+        {/if}
+      {/key}
 
       <div class="lg:hidden">
         <HistoryList items={history} />
       </div>
     </section>
-  </div>
-
-  <!-- Mobile sticky recorder -->
-  <div class="lg:hidden">
-    <RecordControls sticky disabled={task.completed || submitting} onblob={(b) => (blob = b)} />
-    <div class="fixed bottom-[9.5rem] left-0 right-0 z-30 flex justify-center gap-2 px-4">
-      <button type="button" class="btn-secondary text-xs" disabled={task.completed} onclick={skipTask}>
-        跳过
-      </button>
-      <button
-        type="button"
-        class="btn-primary text-xs"
-        disabled={!blob || submitting || task.completed}
-        onclick={submitRecording}
-      >
-        {submitting ? '提交…' : '提交录音'}
-      </button>
-    </div>
   </div>
 {:else}
   <p class="text-center text-slate-500">会话无效，请返回第一步。</p>

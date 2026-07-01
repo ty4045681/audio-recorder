@@ -1,9 +1,14 @@
+import csv
+import io
+
 import numpy as np
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.core.config import CSV_HEADERS
+from app.core import export as export_svc
 from app.db.models import Base
 from app.db import repository as repo
 from app.services import augmentation as aug
@@ -100,7 +105,58 @@ def test_submit_record_qc_fail(db, speaker):
     assert result.errors
 
 
-def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
+def test_find_or_create_speaker_dedup(db):
+    sp1 = repo.create_speaker(
+        db,
+        name="Alice",
+        gender="female",
+        age="26~35",
+        env="办公室",
+        mic_dist="中 (15-25cm)",
+    )
+    db.commit()
+
+    found = repo.find_speaker_by_identity(
+        db, name="Alice", gender="female", age="26~35"
+    )
+    assert found is not None
+    assert found.id == sp1.id
+
+    not_found = repo.find_speaker_by_identity(
+        db, name="Alice", gender="female", age="18~25"
+    )
+    assert not_found is None
+
+    sp2 = repo.create_speaker(
+        db,
+        name="Alice",
+        gender="female",
+        age="18~25",
+        env="家中",
+        mic_dist="近 (<10cm)",
+    )
+    db.commit()
+    assert sp2.id != sp1.id
+
+
+def test_export_csv_headers_and_bom(db, speaker, tmp_path, monkeypatch):
+    monkeypatch.setattr(export_svc, "EXPORTS_DIR", tmp_path / "exports")
+
+    csv_content = export_svc.recordings_to_csv(db)
+    reader = csv.reader(io.StringIO(csv_content))
+    headers = next(reader)
+    assert headers == CSV_HEADERS
+    assert len(headers) == 17
+
+    path = export_svc.export_csv_file(db)
+    raw = open(path, encoding="utf-8").read()
+    assert raw.startswith("\ufeff")
+    bom_stripped = raw.lstrip("\ufeff")
+    reader2 = csv.reader(io.StringIO(bom_stripped))
+    assert next(reader2) == CSV_HEADERS
+
+
+def test_export_roundtrip_after_submit(db, speaker, tmp_path, monkeypatch):
     record_dir = tmp_path / "record_data"
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
     monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
@@ -109,7 +165,81 @@ def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
     result = recording_svc.submit_record(
         db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
     )
+    assert result.success
+
+    csv_content = export_svc.recordings_to_csv(db)
+    rows = list(csv.reader(io.StringIO(csv_content)))
+    assert rows[0] == CSV_HEADERS
+    data_rows = rows[1:]
+    expected_rows = 1 + result.aug_count
+    assert len(data_rows) == expected_rows
+    assert sum(1 for r in data_rows if r[7] == "True") == 1
+    assert sum(1 for r in data_rows if r[7] == "False") == result.aug_count
+
+
+def test_apply_transforms_order(monkeypatch):
+    call_order: list[str] = []
+    original_speed = aug.aug_speed
+    original_pitch = aug.aug_pitch
+    original_volume = aug.aug_volume
+
+    def track_speed(y, rate):
+        call_order.append("speed")
+        return original_speed(y, rate)
+
+    def track_pitch(y, semitones):
+        call_order.append("pitch")
+        return original_pitch(y, semitones)
+
+    def track_volume(y, db_val, clip=True):
+        call_order.append("volume")
+        return original_volume(y, db_val, clip=clip)
+
+    monkeypatch.setattr(aug, "aug_speed", track_speed)
+    monkeypatch.setattr(aug, "aug_pitch", track_pitch)
+    monkeypatch.setattr(aug, "aug_volume", track_volume)
+
+    y = _tone(duration=0.5, amp=0.3)
+    transforms = [("speed", 1.15), ("pitch", 2.0), ("volume", 6.0)]
+    out = aug.apply_transforms(y, transforms)
+    assert call_order == ["speed", "pitch", "volume"]
+    assert out.dtype == np.float32
+    assert len(out) > 0
+
+
+def test_get_original_counts(db, speaker, tmp_path, monkeypatch):
+    record_dir = tmp_path / "record_data"
+    monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
+    monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
+
+    y = _tone(duration=1.2, amp=0.3)
+    for _ in range(2):
+        result = recording_svc.submit_record(
+            db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+        )
+        assert result.success
+
+    counts = repo.get_original_counts(db, speaker.id)
+    assert counts["positive"]["Hey Eva"] == 2
+
+
+def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
+    record_dir = tmp_path / "record_data"
+    monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
+    monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
+
+    expected_aug = len(aug.plan_augmentations("positive"))
+    assert expected_aug == 48
+
+    y = _tone(duration=1.2, amp=0.3)
+    result = recording_svc.submit_record(
+        db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+    )
     assert result.success, result.message
+    assert result.aug_count == expected_aug
+
+    aug_files = list(record_dir.rglob("aug__*.wav"))
+    assert len(aug_files) == expected_aug
 
     p = progress_svc.get_speaker_progress(db, speaker.id)
     assert p["positive"][0] == 1

@@ -1,44 +1,61 @@
 <script lang="ts">
-  import { AudioRecorderWrapper, type RecorderState } from '$lib/recorder/lingua';
+  import { AudioRecorderWrapper, type CategoryConfig, type RecorderState } from '$lib/recorder/lingua';
+  import { Button } from '$lib/components/ui/button/index.js';
+
+  import type { Snippet } from 'svelte';
 
   interface Props {
     disabled?: boolean;
     sticky?: boolean;
+    category?: string | null;
+    categories?: Record<string, CategoryConfig>;
     onblob?: (blob: Blob | null) => void;
+    actions?: Snippet;
   }
 
-  let { disabled = false, sticky = false, onblob }: Props = $props();
+  let {
+    disabled = false,
+    sticky = false,
+    category = null,
+    categories = {},
+    onblob,
+    actions
+  }: Props = $props();
 
-  let state: RecorderState = $state('idle');
+  let recorderState: RecorderState = $state('idle');
   let volume = $state(0);
   let previewUrl = $state<string | null>(null);
   let error = $state('');
   const recorder = new AudioRecorderWrapper();
 
+  $effect(() => {
+    recorder.configureForCategory(category, categories);
+  });
+
+  export function reset() {
+    recorder.reset();
+    previewUrl = null;
+    recorderState = 'idle';
+    volume = 0;
+    onblob?.(null);
+  }
+
   async function startRecording() {
     error = '';
     try {
-      state = 'recording';
+      recorderState = 'recording';
       await recorder.start((v) => (volume = v));
     } catch (e) {
       error = e instanceof Error ? e.message : '无法启动麦克风，请检查权限或 HTTPS';
-      state = 'idle';
+      recorderState = 'idle';
     }
   }
 
   async function stopRecording() {
     const blob = await recorder.stop();
-    state = 'stopped';
+    recorderState = 'stopped';
     previewUrl = recorder.getPreviewUrl();
     onblob?.(blob);
-  }
-
-  function resetRecording() {
-    recorder.reset();
-    previewUrl = null;
-    state = 'idle';
-    volume = 0;
-    onblob?.(null);
   }
 
   $effect(() => {
@@ -73,24 +90,22 @@
       <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
         <div
           class="h-full rounded-full bg-emerald-500 transition-all"
-          style="width: {state === 'recording' ? Math.min(100, volume * 100) : 0}%"
+          style="width: {recorderState === 'recording' ? Math.min(100, volume * 100) : 0}%"
         ></div>
       </div>
       <span class="text-xs text-slate-500">
-        {#if state === 'recording'}录音中…{:else if state === 'stopped'}已停止{:else}待录音{/if}
+        {#if recorderState === 'recording'}录音中…{:else if recorderState === 'stopped'}已停止{:else}待录音{/if}
       </span>
     </div>
 
     <div class="flex flex-wrap gap-2">
-      {#if state !== 'recording'}
-        <button type="button" class="btn-primary flex-1 lg:flex-none" {disabled} onclick={startRecording}>
-          🎙 开始录音
-        </button>
+      {#if recorderState !== 'recording'}
+        <Button class="flex-1 lg:flex-none" {disabled} onclick={startRecording}>🎙 开始录音</Button>
       {:else}
-        <button type="button" class="btn-primary flex-1 lg:flex-none" onclick={stopRecording}>⏹ 停止</button>
+        <Button class="flex-1 lg:flex-none" onclick={stopRecording}>⏹ 停止</Button>
       {/if}
-      {#if state === 'stopped'}
-        <button type="button" class="btn-secondary" onclick={resetRecording}>重录</button>
+      {#if recorderState === 'stopped'}
+        <Button variant="outline" onclick={reset}>重录</Button>
       {/if}
     </div>
 
@@ -98,6 +113,12 @@
       <div class="mt-4">
         <p class="mb-2 text-xs text-slate-500">试听</p>
         <audio class="w-full" controls src={previewUrl}></audio>
+      </div>
+    {/if}
+
+    {#if actions}
+      <div class="mt-4 flex flex-wrap gap-2">
+        {@render actions()}
       </div>
     {/if}
   </div>

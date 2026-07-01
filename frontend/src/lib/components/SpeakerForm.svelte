@@ -19,6 +19,8 @@
     }) => void;
   }
 
+  const genderLabels: Record<string, string> = { male: '男', female: '女' };
+
   let {
     config,
     name = $bindable(''),
@@ -59,7 +61,7 @@
         {#each config.gender_choices as g}
           <label class="flex items-center gap-2 text-sm">
             <input type="radio" name="gender" value={g} bind:group={gender} />
-            {g}
+            {genderLabels[g] ?? g}
           </label>
         {/each}
       </div>

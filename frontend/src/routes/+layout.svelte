@@ -1,5 +1,6 @@
 <script lang="ts">
   import '../app.css';
+  import { Toaster } from '$lib/components/ui/sonner/index.js';
 
   let { children } = $props();
 </script>
@@ -15,6 +16,8 @@
     {@render children()}
   </main>
 </div>
+
+<Toaster richColors closeButton position="top-center" />
 
 <style>
   :global(a) {

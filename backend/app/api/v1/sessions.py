@@ -48,14 +48,22 @@ def create_session(body: SessionCreate, db: Session = Depends(get_db)):
     if not name:
         raise HTTPException(status_code=400, detail="姓名不能为空")
 
-    speaker = repo.create_speaker(
-        db,
-        name=name,
-        gender=body.gender,
-        age=body.age,
-        env=body.env,
-        mic_dist=body.mic_dist,
+    speaker = repo.find_speaker_by_identity(
+        db, name=name, gender=body.gender, age=body.age
     )
+    if speaker is None:
+        speaker = repo.create_speaker(
+            db,
+            name=name,
+            gender=body.gender,
+            age=body.age,
+            env=body.env,
+            mic_dist=body.mic_dist,
+        )
+    else:
+        speaker.env = body.env
+        speaker.mic_dist = body.mic_dist
+        db.flush()
     sess = repo.create_session(db, speaker.id)
     db.commit()
 

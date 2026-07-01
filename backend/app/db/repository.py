@@ -12,6 +12,18 @@ from app.core.config import get_settings
 from app.db.models import Recording, Session as RecordSession, Speaker
 
 
+def find_speaker_by_identity(
+    db: Session, *, name: str, gender: str, age: str
+) -> Speaker | None:
+    return db.scalars(
+        select(Speaker).where(
+            Speaker.name == name.strip(),
+            Speaker.gender == gender,
+            Speaker.age == age,
+        ).limit(1)
+    ).first()
+
+
 def create_speaker(
     db: Session,
     *,
