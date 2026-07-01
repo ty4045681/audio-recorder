@@ -8,26 +8,26 @@
   let { categoryLabel, wakeWord, completed = false }: Props = $props();
 </script>
 
-<div
-  class="card transition-colors"
-  class:border-emerald-300={completed}
-  class:bg-emerald-50={completed}
-  class:ring-2={completed}
-  class:ring-emerald-200={completed}
->
-  <p
-    class="text-xs font-medium uppercase tracking-wide"
-    class:text-brand-600={!completed}
-    class:text-emerald-600={completed}
-  >
-    {completed ? '已完成' : '当前类别'}
-  </p>
-  <p class="mt-1 text-sm text-slate-600">{categoryLabel}</p>
+{#if completed}
+  <div class="card border-studio-accent/30 bg-studio-accent-soft">
+    <p class="section-label text-studio-accent">已完成</p>
+    <p class="mt-1 text-sm text-studio-muted">{categoryLabel}</p>
+    <p class="mt-6 font-serif text-2xl font-medium text-studio-ink">{wakeWord}</p>
+    <p class="mt-3 text-sm text-studio-muted">全部采集任务已完成，感谢参与。</p>
+  </div>
+{:else}
+  <div class="teleprompter">
+    <div class="relative">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <p class="font-mono text-[11px] uppercase tracking-[0.16em] text-white/45">当前类别</p>
+          <p class="mt-1 text-sm text-white/70">{categoryLabel}</p>
+        </div>
+        <span class="chip border-white/10 bg-white/5 text-white/60">待朗读</span>
+      </div>
 
-  <p class="mt-6 text-xs font-medium uppercase tracking-wide text-slate-500">请朗读的内容</p>
-  {#if completed}
-    <p class="mt-2 text-lg font-semibold text-emerald-800">{wakeWord}</p>
-  {:else}
-    <p class="mono-task mt-2 whitespace-pre-wrap">{wakeWord}</p>
-  {/if}
-</div>
+      <p class="mt-10 font-mono text-[11px] uppercase tracking-[0.16em] text-white/45">请朗读</p>
+      <p class="mono-task mt-3 whitespace-pre-wrap">{wakeWord}</p>
+    </div>
+  </div>
+{/if}

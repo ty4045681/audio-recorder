@@ -64,7 +64,7 @@
 </script>
 
 {#if loading}
-  <p class="text-center text-slate-500">加载中…</p>
+  <p class="py-16 text-center text-sm text-studio-muted">加载中…</p>
 {:else if config}
   <SpeakerForm
     {config}
@@ -78,5 +78,5 @@
     onsubmit={handleSubmit}
   />
 {:else}
-  <p class="text-center text-red-600">{error || '无法加载配置'}</p>
+  <p class="py-16 text-center text-sm text-red-700">{error || '无法加载配置'}</p>
 {/if}

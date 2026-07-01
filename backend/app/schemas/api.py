@@ -72,3 +72,68 @@ class ConfigResponse(BaseModel):
     age_choices: list[str]
     env_choices: list[str]
     mic_dist_choices: list[str]
+
+
+class AdminLoginRequest(BaseModel):
+    password: str
+
+
+class AdminTokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+
+
+class SpeakerProgressItem(BaseModel):
+    done: int
+    total: int
+
+
+class AdminSpeakerItem(BaseModel):
+    id: int
+    name: str
+    gender: str
+    age: str
+    env: str
+    mic_dist: str
+    created_at: str
+    last_recorded_at: str | None
+    progress: dict[str, SpeakerProgressItem]
+
+
+class AdminSpeakersResponse(BaseModel):
+    items: list[AdminSpeakerItem]
+    total: int
+    offset: int
+    limit: int
+
+
+class AdminRecordingItem(BaseModel):
+    id: int
+    speaker_id: int
+    speaker_name: str
+    category: str
+    wake_word: str
+    is_original: bool
+    aug_type: str
+    duration: float
+    peak_dbfs: float
+    rms_dbfs: float
+    recorded_at: str
+    group_id: str
+    file_path: str
+
+
+class AdminRecordingsResponse(BaseModel):
+    items: list[AdminRecordingItem]
+    total: int
+    offset: int
+    limit: int
+
+
+class ConfigRawResponse(BaseModel):
+    content: str
+    path: str
+
+
+class ConfigRawUpdate(BaseModel):
+    content: str

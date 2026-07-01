@@ -7,4 +7,4 @@
   });
 </script>
 
-<p class="text-center text-sm text-slate-500">跳转中…</p>
+<p class="py-16 text-center text-sm text-studio-muted">跳转中…</p>

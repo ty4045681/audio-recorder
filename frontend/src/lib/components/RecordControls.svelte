@@ -28,6 +28,12 @@
   let error = $state('');
   const recorder = new AudioRecorderWrapper();
 
+  const statusLabel = $derived.by(() => {
+    if (recorderState === 'recording') return '录音中';
+    if (recorderState === 'stopped') return '已停止';
+    return '待录音';
+  });
+
   $effect(() => {
     recorder.configureForCategory(category, categories);
   });
@@ -63,61 +69,59 @@
   });
 </script>
 
-<div
-  class="space-y-4"
-  class:fixed={sticky}
-  class:bottom-0={sticky}
-  class:left-0={sticky}
-  class:right-0={sticky}
-  class:z-40={sticky}
-  class:border-t={sticky}
-  class:border-slate-200={sticky}
-  class:bg-white={sticky}
-  class:p-4={sticky}
-  class:shadow-lg={sticky}
-  class:lg:static={sticky}
-  class:lg:border-0={sticky}
-  class:lg:bg-transparent={sticky}
-  class:lg:p-0={sticky}
-  class:lg:shadow-none={sticky}
->
+<div class="space-y-3" class:recorder-sticky={sticky}>
   {#if error}
-    <div class="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{error}</div>
+    <div class="rounded-xl border border-amber-200/80 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{error}</div>
   {/if}
 
   <div class="card">
-    <div class="mb-4 flex items-center gap-3">
-      <div class="h-2 flex-1 overflow-hidden rounded-full bg-slate-200">
+    <div class="mb-5 flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <span
+          class="h-2 w-2 rounded-full transition-colors {recorderState === 'recording'
+            ? 'animate-record-pulse bg-studio-record'
+            : 'bg-studio-muted/30'}"
+        ></span>
+        <span class="font-mono text-[11px] uppercase tracking-widest text-studio-muted">{statusLabel}</span>
+      </div>
+      <div class="meter-track flex-1">
         <div
-          class="h-full rounded-full bg-emerald-500 transition-all"
+          class="meter-fill bg-studio-record"
           style="width: {recorderState === 'recording' ? Math.min(100, volume * 100) : 0}%"
         ></div>
       </div>
-      <span class="text-xs text-slate-500">
-        {#if recorderState === 'recording'}录音中…{:else if recorderState === 'stopped'}已停止{:else}待录音{/if}
-      </span>
     </div>
 
     <div class="flex flex-wrap gap-2">
       {#if recorderState !== 'recording'}
-        <Button class="flex-1 lg:flex-none" {disabled} onclick={startRecording}>🎙 开始录音</Button>
+        <button
+          type="button"
+          class="btn-record flex-1 lg:flex-none"
+          class:btn-record-active={false}
+          {disabled}
+          onclick={startRecording}
+        >
+          开始录音
+        </button>
       {:else}
-        <Button class="flex-1 lg:flex-none" onclick={stopRecording}>⏹ 停止</Button>
+        <button type="button" class="btn-secondary flex-1 lg:flex-none" onclick={stopRecording}>
+          停止
+        </button>
       {/if}
       {#if recorderState === 'stopped'}
-        <Button variant="outline" onclick={reset}>重录</Button>
+        <Button variant="outline" class="rounded-xl border-studio-border" onclick={reset}>重录</Button>
       {/if}
     </div>
 
     {#if previewUrl}
-      <div class="mt-4">
-        <p class="mb-2 text-xs text-slate-500">试听</p>
-        <audio class="w-full" controls src={previewUrl}></audio>
+      <div class="mt-5 border-t border-studio-border/60 pt-5">
+        <p class="section-label mb-2">Preview</p>
+        <audio class="w-full accent-studio-accent" controls src={previewUrl}></audio>
       </div>
     {/if}
 
     {#if actions}
-      <div class="mt-4 flex flex-wrap gap-2">
+      <div class="mt-4 flex flex-wrap gap-2 border-t border-studio-border/60 pt-4">
         {@render actions()}
       </div>
     {/if}

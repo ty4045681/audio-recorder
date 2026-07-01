@@ -19,7 +19,6 @@
   import HistoryList from '$lib/components/HistoryList.svelte';
   import GuidelinesAccordion from '$lib/components/GuidelinesAccordion.svelte';
   import { Button } from '$lib/components/ui/button/index.js';
-  import { Card, CardContent, CardHeader, CardTitle } from '$lib/components/ui/card/index.js';
 
   const genderLabels: Record<string, string> = {
     male: '男',
@@ -107,17 +106,25 @@
 </script>
 
 {#if loading}
-  <p class="text-center text-slate-500">加载会话…</p>
+  <p class="py-16 text-center text-sm text-studio-muted">加载会话…</p>
 {:else if session && progress && task}
-  <div class="mb-4 flex items-center justify-between">
-    <div class="text-sm text-slate-600">
-      <span class="font-medium text-slate-900">{session.name}</span>
-      · {genderLabels[session.gender] ?? session.gender} · {session.age}
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="font-serif text-lg font-medium text-studio-ink">{session.name}</span>
+      <span class="chip">{genderLabels[session.gender] ?? session.gender}</span>
+      <span class="chip">{session.age}</span>
     </div>
-    <Button variant="outline" size="sm" onclick={editInfo}>修改信息</Button>
+    <Button
+      variant="outline"
+      size="sm"
+      class="rounded-xl border-studio-border text-studio-muted hover:text-studio-ink"
+      onclick={editInfo}
+    >
+      修改信息
+    </Button>
   </div>
 
-  <div class="grid gap-6 lg:grid-cols-[320px_1fr]">
+  <div class="grid gap-6 lg:grid-cols-[300px_1fr]">
     <aside class="space-y-4">
       <ProgressPanel {progress} {legend} />
       <GuidelinesAccordion {legend} />
@@ -126,7 +133,7 @@
       </div>
     </aside>
 
-    <section class="space-y-4 pb-64 lg:pb-0">
+    <section class="space-y-5 pb-64 lg:pb-0">
       {#key task.wake_word}
         <TaskCard
           categoryLabel={task.category_label}
@@ -135,16 +142,7 @@
         />
         <SamplePlayer src={task.sample_audio_url} />
 
-        {#if task.completed}
-          <Card class="border-emerald-200 bg-emerald-50">
-            <CardHeader>
-              <CardTitle class="text-emerald-800">感谢参与！</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <p class="text-sm text-emerald-700">您已完成全部采集任务，感谢您的贡献。</p>
-            </CardContent>
-          </Card>
-        {:else}
+        {#if !task.completed}
           <RecordControls
             sticky
             bind:this={recorderRef}
@@ -154,16 +152,21 @@
             onblob={(b) => (blob = b)}
           >
             {#snippet actions()}
-              <Button variant="outline" size="sm" class="max-lg:flex-1 max-lg:text-xs" onclick={skipTask}>
+              <Button
+                variant="outline"
+                size="sm"
+                class="max-lg:flex-1 rounded-xl border-studio-border"
+                onclick={skipTask}
+              >
                 跳过此条
               </Button>
               <Button
                 size="sm"
-                class="max-lg:flex-1 max-lg:text-xs"
+                class="max-lg:flex-1 rounded-xl bg-studio-accent hover:bg-[#195850]"
                 disabled={!blob || submitting}
                 onclick={submitRecording}
               >
-                {submitting ? '提交中…' : '✅ 提交本条录音'}
+                {submitting ? '提交中…' : '提交本条录音'}
               </Button>
             {/snippet}
           </RecordControls>
@@ -176,5 +179,8 @@
     </section>
   </div>
 {:else}
-  <p class="text-center text-slate-500">会话无效，请返回第一步。</p>
+  <div class="py-16 text-center">
+    <p class="text-sm text-studio-muted">会话无效，请返回第一步。</p>
+    <a href="/record" class="btn-secondary mt-4 inline-flex">返回填写信息</a>
+  </div>
 {/if}

@@ -16,12 +16,18 @@ const config = {
 		},
 		extend: {
 			colors: {
-				brand: {
-					50: '#f0f9ff',
-					100: '#e0f2fe',
-					500: '#0ea5e9',
-					600: '#0284c7',
-					700: '#0369a1'
+				studio: {
+					canvas: "#EDEAE3",
+					surface: "#FFFCF7",
+					ink: "#12100E",
+					muted: "#6E6760",
+					border: "#D4CEC3",
+					record: "#C93229",
+					"record-hover": "#A92821",
+					accent: "#1F6B62",
+					"accent-soft": "#E4F0EE",
+					indigo: "#2F4A6B",
+					meter: "#EDE9E1"
 				},
 				border: "hsl(var(--border) / <alpha-value>)",
 				input: "hsl(var(--input) / <alpha-value>)",
@@ -65,7 +71,7 @@ const config = {
 					"accent-foreground": "hsl(var(--sidebar-accent-foreground))",
 					border: "hsl(var(--sidebar-border))",
 					ring: "hsl(var(--sidebar-ring))",
-        		},
+				},
 			},
 			borderRadius: {
 				xl: "calc(var(--radius) + 4px)",
@@ -74,7 +80,13 @@ const config = {
 				sm: "calc(var(--radius) - 4px)"
 			},
 			fontFamily: {
-				sans: [...fontFamily.sans]
+				sans: ["Figtree", ...fontFamily.sans],
+				serif: ["Newsreader", ...fontFamily.serif],
+				mono: ["IBM Plex Mono", ...fontFamily.mono]
+			},
+			boxShadow: {
+				panel: "0 1px 2px rgba(18, 16, 14, 0.04), 0 8px 24px rgba(18, 16, 14, 0.06)",
+				teleprompter: "0 16px 48px rgba(18, 16, 14, 0.28)"
 			},
 			keyframes: {
 				"accordion-down": {
@@ -89,12 +101,22 @@ const config = {
 					"0%,70%,100%": { opacity: "1" },
 					"20%,50%": { opacity: "0" },
 				},
+				"fade-up": {
+					from: { opacity: "0", transform: "translateY(8px)" },
+					to: { opacity: "1", transform: "translateY(0)" }
+				},
+				"record-pulse": {
+					"0%, 100%": { boxShadow: "0 0 0 0 rgba(201, 50, 41, 0.45)" },
+					"50%": { boxShadow: "0 0 0 8px rgba(201, 50, 41, 0)" }
+				}
 			},
 			animation: {
-        		"accordion-down": "accordion-down 0.2s ease-out",
-        		"accordion-up": "accordion-up 0.2s ease-out",
-       			"caret-blink": "caret-blink 1.25s ease-out infinite",
-      		},
+				"accordion-down": "accordion-down 0.2s ease-out",
+				"accordion-up": "accordion-up 0.2s ease-out",
+				"caret-blink": "caret-blink 1.25s ease-out infinite",
+				"fade-up": "fade-up 0.45s ease-out both",
+				"record-pulse": "record-pulse 1.6s ease-in-out infinite"
+			},
 		},
 	},
 	plugins: [tailwindcssAnimate],

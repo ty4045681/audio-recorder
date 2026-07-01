@@ -3,18 +3,24 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.v1 import config, export, recordings, samples, sessions, tasks
+from app.api.v1 import admin, config, export, recordings, samples, sessions, tasks
+from app.core.settings import get_app_settings
 from app.db.session import init_db
 
 app = FastAPI(title="KWS Audio Recorder API", version="0.1.0")
 
+_settings = get_app_settings()
+_origins = [
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+]
+if _settings.admin_origin:
+    _origins.append(_settings.admin_origin)
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:4173",
-    ],
+    allow_origins=_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -27,6 +33,7 @@ app.include_router(tasks.router, prefix=API_PREFIX)
 app.include_router(recordings.router, prefix=API_PREFIX)
 app.include_router(export.router, prefix=API_PREFIX)
 app.include_router(samples.router, prefix=API_PREFIX)
+app.include_router(admin.router, prefix=API_PREFIX)
 
 
 @app.on_event("startup")
