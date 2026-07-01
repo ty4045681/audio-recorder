@@ -1,0 +1,3 @@
+# Deprecated — use config/wake_words.yaml
+
+This file is kept for reference only. The active configuration path is `config/wake_words.yaml`.

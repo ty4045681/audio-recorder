@@ -1,0 +1,33 @@
+# Design References
+
+Phase 1 UX decisions for the KWS collection wizard.
+
+## References
+
+| Product | What we borrowed | Link |
+|---------|------------------|------|
+| Mozilla Common Voice | Single-task wizard; collapsible guidelines on mobile; duration QC before save | https://commonvoice.mozilla.org/ |
+| LinguaLibre Record Wizard | Read-aloud + sample audio + record/re-record flow | https://lingualibre.org/ |
+| LinguaRecorder | Cross-browser 16 kHz WAV capture, volume meter, trim | https://github.com/lingua-libre/LinguaRecorder |
+
+## Layout
+
+- **Desktop (≥1024px)**: 320px sidebar (progress + guidelines + history) + main task/recorder column
+- **Mobile (<768px)**: Single column; guidelines in accordion; sticky bottom recorder FAB + submit/skip
+
+## Recording
+
+- Primary: [lingua-recorder](https://www.npmjs.com/package/lingua-recorder) npm package → 16 kHz mono WAV Blob
+- Server resamples with `librosa.load(..., sr=16000, mono=True)` as fallback safety
+
+## Storage (Phase 1)
+
+- SQLite `data/app.db` — speakers, sessions, recordings (original + augmented rows)
+- WAV files — `data/record_data/<category>/...` (unchanged from Gradio layout)
+- CSV — export-only via `GET /api/v1/export/recording-info.csv` (no concurrent append)
+
+## Not in Phase 1
+
+- Admin dashboard (`/admin/*`) — Phase 2
+- audio_aug nine augmentations — Phase 3
+- JWT auth — Phase 2

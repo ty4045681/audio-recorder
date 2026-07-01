@@ -1,0 +1,106 @@
+
+# =========================================================
+# KWS 测试集采集配置
+# 唤醒词目标："Hey Eva"
+# =========================================================
+
+categories:
+
+  # ---------- 正样本（完整唤醒词） ----------
+  positive:
+    description: "完整的目标唤醒词，正样本。会进行音量+音调+语速完整增广。"
+    repeats_per_speaker: 5         # 每人朗读次数
+    duration_range: [0.5, 3.5]     # 期望时长 (秒)
+    items:
+      - text: "Hey Eva"
+        sample_audio: "samples/heyeva_v0_sp1.06_p-2_st0.35_sim0.85_style0.00_b0_seed3900378494_n001127.wav"  # 可为空字符串
+
+  # ---------- 近音负样本 ----------
+  near_negative:
+    description: "与唤醒词发音接近但不应该触发的短语，负样本。仅做音量增广。"
+    repeats_per_speaker: 1
+    duration_range: [0.5, 3.5]
+    items:
+      - text: "Hey Ava"
+        sample_audio: "samples/heyava_v0_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed2444592014_n000004.wav"
+      - text: "Hey Eve"
+        sample_audio: "samples/heyeve_v1_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed4108977199_n000002.wav"
+      - text: "Hi Eva"
+        sample_audio: "samples/hieva_v2_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed2773210159_n000000.wav"
+      - text: "Hey Ivan"
+        sample_audio: "samples/heyivan_v3_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed1349192364_n000003.wav"
+      - text: "Hey Eric"
+        sample_audio: "samples/heyeric_v4_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed3527445124_n000005.wav"
+
+  # ---------- 不完整唤醒 ----------
+  incomplete:
+    description: "唤醒词的部分片段，负样本（容易被误触发）。仅做音量增广。"
+    repeats_per_speaker: 1
+    duration_range: [0.3, 1.8]
+    items:
+      - text: "Hey"
+        sample_audio: "samples/hey_v5_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed12416051_n000006.wav"
+      - text: "Eva"
+        sample_audio: "samples/eva.wav"
+      - text: "Hey Hey"
+        sample_audio: "samples/heyhey_v7_sp1_p+0_st0.80_sim0.85_style0.00_b0_seed1335998301_n000007.wav"
+
+  # ---------- 自由说话（环境/连续语音负样本） ----------
+  free_speech:
+    description: "5 秒左右的连续自由说话（不含目标唤醒词），用于评估误唤醒率。不做增广。"
+    repeats_per_speaker: 2
+    duration_range: [3.0, 8.0]
+    items:
+      - text: "[自由说话] 请用您熟悉的语言连续说约 5 秒钟（介绍自己、念一段课文、随便聊天等），全程不要出现唤醒词 Hey Eva。"
+        sample_audio: ""
+
+
+# =========================================================
+# 增广配置
+# 正样本：volume × pitch × speed 笛卡尔积（3 × 2 × 3 = 18 个变体）
+# 近音负样本 / 不完整：只做音量增广（3 个变体）
+# 自由说话：不增广
+# =========================================================
+augmentations:
+
+  # 启用列表（哪些类别参与增广）
+  enabled_categories: [positive, near_negative, incomplete]
+
+  # 各维度可选值
+  volume_db:        [+6, -6, -12, +12]      # dB
+  pitch_semitones: [-2, 0, +2]            # 半音
+  speed:            [0.85, 1, 1.15, 1.25] # 倍率（保持音调）
+
+  # 各类别采用的增广维度
+  per_category:
+    positive:        [volume, pitch, speed]   # 笛卡尔积全开
+    near_negative:   [volume]                 # 仅音量
+    incomplete:      [volume]                 # 仅音量
+
+  # 音量增广后是否削顶（防止过载）
+  clip_after_volume: true
+
+
+# =========================================================
+# 音频质量校验阈值
+# 自由说话使用类别自带 duration_range，其他规则统一
+# =========================================================
+quality_check:
+  min_peak_dbfs: -20.0   # 峰值至少 -20 dBFS（太低 = 没声音）
+  max_peak_dbfs: -0.1    # 峰值不得超过 -0.1 dBFS（≈ 削波）
+  min_rms_dbfs: -45.0    # RMS 至少 -45 dBFS（环境噪声/没说话）
+  min_nonsilent_ratio: 0.2  # 非静音帧占比至少 20%
+
+# =========================================================
+# 全局
+# =========================================================
+output:
+  sample_rate: 16000
+  channels: 1
+  bit_depth: 16
+  record_data_dir: "data/record_data"
+  recording_info_csv: "data/record_data/recording_info.csv"
+  record_log_json: "data/record_data/record_log.json"
+
+ui:
+  history_limit: 8
