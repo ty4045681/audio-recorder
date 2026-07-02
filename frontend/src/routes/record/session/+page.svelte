@@ -133,7 +133,7 @@
       </div>
     </aside>
 
-    <section class="space-y-5 pb-64 lg:pb-0">
+    <section class="space-y-5 pb-80 lg:pb-0">
       {#key task.wake_word}
         <TaskCard
           categoryLabel={task.category_label}

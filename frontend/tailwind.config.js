@@ -102,8 +102,8 @@ const config = {
 					"20%,50%": { opacity: "0" },
 				},
 				"fade-up": {
-					from: { opacity: "0", transform: "translateY(8px)" },
-					to: { opacity: "1", transform: "translateY(0)" }
+					from: { opacity: "0" },
+					to: { opacity: "1" }
 				},
 				"record-pulse": {
 					"0%, 100%": { boxShadow: "0 0 0 0 rgba(201, 50, 41, 0.45)" },
