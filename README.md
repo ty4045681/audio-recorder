@@ -85,13 +85,25 @@ make test
 
 ## Docker Compose
 
+Production (nginx + static build, no Vite HMR):
+
 ```bash
-docker compose up --build
+cp .env.example .env   # set JWT_SECRET and ADMIN_PASSWORD
+docker compose up --build -d
 ```
 
-- Backend: http://localhost:8000
+- Frontend: http://localhost (port 80, override with `FRONTEND_PORT=8080`)
+- Health: http://localhost/health
+- Backend is internal-only; API is proxied at `/api` on the frontend
+
+Dev overrides (Vite on :5173 with hot reload):
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
+```
+
 - Frontend: http://localhost:5173
-- Health: http://localhost:8000/health
+- Backend: http://localhost:8000
 
 ## Admin dashboard
 

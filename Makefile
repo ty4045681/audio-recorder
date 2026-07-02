@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend test build install
+.PHONY: dev dev-backend dev-frontend test build install docker-up docker-dev
 
 BACKEND_DIR := backend
 FRONTEND_DIR := frontend
@@ -17,6 +17,12 @@ dev-frontend:
 
 dev:
 	@echo "Run in two terminals: make dev-backend && make dev-frontend"
+
+docker-up:
+	docker compose up --build -d
+
+docker-dev:
+	docker compose -f docker-compose.yml -f docker-compose.dev.yml up --build
 
 test:
 	cd $(BACKEND_DIR) && $(VENV)/pytest -v
