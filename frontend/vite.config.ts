@@ -5,11 +5,15 @@ export default defineConfig({
   plugins: [sveltekit()],
   server: {
     port: 5173,
+    allowedHosts: ['recorder.callingclaw.app', 'localhost'],
     proxy: {
       '/api': {
         target: 'http://127.0.0.1:8000',
         changeOrigin: true
       }
     }
+  },
+  preview: {
+    allowedHosts: ['recorder.callingclaw.app', 'localhost']
   }
 });

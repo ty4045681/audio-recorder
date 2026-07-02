@@ -8,7 +8,15 @@ from typing import Any
 
 import yaml
 
-PROJECT_ROOT = Path(__file__).resolve().parents[3]
+def _detect_project_root() -> Path:
+    here = Path(__file__).resolve().parent
+    for ancestor in (here, *here.parents):
+        if (ancestor / "config" / "wake_words.yaml").is_file():
+            return ancestor
+    return here.parents[3]
+
+
+PROJECT_ROOT = _detect_project_root()
 CONFIG_PATH = PROJECT_ROOT / "config" / "wake_words.yaml"
 DATA_DIR = PROJECT_ROOT / "data"
 DB_PATH = DATA_DIR / "app.db"
