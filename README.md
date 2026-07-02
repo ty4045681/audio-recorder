@@ -4,10 +4,10 @@ Modern web stack for keyword-spotting test-set collection, replacing the legacy 
 
 ## Stack
 
-- **Backend**: FastAPI, SQLAlchemy, SQLite (WAL), librosa augmentation
+- **Backend**: FastAPI, SQLAlchemy, SQLite (WAL), librosa + [audio_aug](https://github.com/ty4045681/audio_aug) dual-track augmentation
 - **Frontend**: SvelteKit, TypeScript, Tailwind CSS, LinguaRecorder
 - **Storage**: `data/app.db` (metadata) + `data/record_data/` (WAV files)
-- **Config**: `config/wake_words.yaml`
+- **Config**: `config/wake_words.yaml` (librosa + audio_aug per-category settings)
 
 ## Quick start (local dev)
 
@@ -33,6 +33,49 @@ mkcert -install
 mkcert localhost 127.0.0.1
 # Terminate TLS at nginx/caddy, or use Vite HTTPS plugin
 ```
+
+## Augmentation
+
+On each recording submit, the backend runs **two augmentation tracks** in parallel:
+
+| Track | Methods | Config |
+|-------|---------|--------|
+| **Librosa** | volume, pitch, speed (Cartesian product) | `augmentations.volume_db` / `pitch_semitones` / `speed` + `per_category` |
+| **audio_aug** | 9 transforms (volume_gain, speed_change, noise_mix, subband_eq, band_limit, narrowband, spectral_mask, amp_distortion, signal_mimic) | `augmentations.audio_aug.per_category.<cat>.<method>` with multiple param sets |
+
+Recipe YAML files live in `config/aug_recipes/` (ported from [audio_aug/recipes](https://github.com/ty4045681/audio_aug/tree/main/recipes)). Reference them inline:
+
+```yaml
+augmentations:
+  audio_aug:
+    per_category:
+      positive:
+        subband_eq:
+          - recipe: subband_eq_v1.yaml
+            overrides: { seed: 42 }   # optional
+        noise_mix:
+          - { snr_db: 15, seed: 0 }
+          - { snr_db: 10, seed: 1 }
+```
+
+Output naming: librosa `aug__{tag}__…`, audio_aug `aug__aa_{method}__{params_id}__…`.
+
+Positive samples (default config): 48 librosa + 10 audio_aug variants per submit.
+
+## Augmentation
+
+On each recording submit, two augmentation tracks run in parallel:
+
+| Track | Methods | Config |
+|-------|---------|--------|
+| **librosa** | volume, pitch, speed (Cartesian product) | `augmentations.volume_db` / `pitch_semitones` / `speed` + `per_category` |
+| **audio_aug** | 9 transforms from [ty4045681/audio_aug](https://github.com/ty4045681/audio_aug) | `augmentations.audio_aug.per_category.<cat>.<method>` with multiple param sets or `recipe:` refs |
+
+Recipe YAML files live in `config/aug_recipes/`. Positive samples default to **48 librosa + 10 audio_aug** variants per submit (configurable in `config/wake_words.yaml`).
+
+Output filenames:
+- librosa: `aug__{tag}__{base}.wav`
+- audio_aug: `aug__aa_{method}__{params_id}__{base}.wav`
 
 ## Tests
 

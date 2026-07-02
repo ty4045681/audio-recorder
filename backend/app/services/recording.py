@@ -17,7 +17,10 @@ from sqlalchemy.orm import Session
 from app.core.config import PROJECT_ROOT, RECORD_DATA_DIR, get_settings
 from app.db import repository as repo
 from app.db.models import Speaker
-from app.services import augmentation as aug
+from app.augmentation import adapter as aug_adapter
+from app.augmentation import librosa as librosa_aug
+from app.augmentation.audio_aug import registry as aa_registry
+from app.augmentation.planner import AugTask, plan_all_augmentations
 from app.services import quality as qc
 
 log = logging.getLogger(__name__)
@@ -123,7 +126,10 @@ def submit_record(
     orig_path_abs = out_dir / orig_filename
 
     written_paths: list[Path] = []
-    aug_tasks = aug.plan_augmentations(category)
+    aug_tasks = plan_all_augmentations(category)
+    librosa_n = sum(1 for t in aug_tasks if t.engine == "librosa")
+    audio_aug_n = sum(1 for t in aug_tasks if t.engine == "audio_aug")
+    sr = get_settings()["sample_rate"]
 
     try:
         save_wav(y, orig_path_abs)
@@ -132,17 +138,22 @@ def submit_record(
 
         aug_results: list[tuple[str, str, Path, dict, str | None]] = []
 
-        def _run_one(task):
-            aug_type, aug_value, transforms, tag = task
+        def _run_one(task: AugTask):
             try:
-                y_aug = aug.apply_transforms(y, transforms)
+                if task.engine == "librosa":
+                    y_aug = librosa_aug.apply_transforms(y, task.transforms or [])
+                    out_name = f"aug__{task.tag}__{base_name}.wav"
+                else:
+                    pcm = aug_adapter.float_to_pcm(y, sr)
+                    result = aa_registry.apply(task.method or "", pcm, dict(task.params or {}))
+                    y_aug = aug_adapter.pcm_to_float(result)
+                    out_name = f"aug__{task.tag}__{base_name}.wav"
                 s = qc.measure(y_aug)
-                out_name = f"aug__{tag}__{base_name}.wav"
                 out_path = out_dir / out_name
                 save_wav(y_aug, out_path)
-                return (aug_type, aug_value, out_path, s, None)
+                return (task.aug_type, task.aug_params, out_path, s, None)
             except Exception as e:
-                return (aug_type, aug_value, None, None, str(e))  # type: ignore[return-value]
+                return (task.aug_type, task.aug_params, None, None, str(e))  # type: ignore[return-value]
 
         if aug_tasks:
             with ThreadPoolExecutor(max_workers=4) as ex:
@@ -208,12 +219,21 @@ def submit_record(
         log.exception("[SUBMIT FAIL] %s", e)
         return RecordingResult(success=False, message=f"❌ 保存失败：{e}")
 
-    log.info("[OK] name=%s cat=%s text=%s group=%s +%d aug", name, category, wake_word, group_id, len(aug_results))
+    log.info(
+        "[OK] name=%s cat=%s text=%s group=%s +%d aug (librosa=%d audio_aug=%d)",
+        name,
+        category,
+        wake_word,
+        group_id,
+        len(aug_results),
+        librosa_n,
+        audio_aug_n,
+    )
 
     summary = (
         f"✅ 保存成功 — 类别 {category} / 词条 {wake_word} / 组 {group_id}\n"
         f"原始：{orig_path_rel}（{stats['duration']:.2f}s）\n"
-        f"增广：{len(aug_results)} 个文件"
+        f"增广：{librosa_n} librosa + {audio_aug_n} audio_aug（共 {len(aug_results)} 个文件）"
     )
     return RecordingResult(
         success=True,

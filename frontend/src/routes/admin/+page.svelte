@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { BarChart, LineChart, PieChart } from 'layerchart';
+  import { BarChart, LineChart, PieChart, defaultChartPadding } from 'layerchart';
   import { adminApi, type AdminStatsResponse } from '$lib/api/admin';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
@@ -38,6 +38,14 @@
     done: { label: '已完成', color: 'hsl(168 55% 27%)' },
     target: { label: '目标', color: 'hsl(34 14% 80%)' }
   } satisfies Chart.ChartConfig;
+
+  const horizontalBarChartProps = {
+    padding: { ...defaultChartPadding(), left: 72, right: 12 },
+    props: {
+      xAxis: { format: 'integer' as const },
+      yAxis: { format: 'none' as const }
+    }
+  };
 
   onMount(async () => {
     loading = true;
@@ -79,7 +87,10 @@
   );
 
   const dailyData = $derived(
-    stats?.daily_submissions.map((d) => ({ date: d.date.slice(5), count: d.count })) ?? []
+    stats?.daily_submissions.map((d) => ({
+      date: new Date(`${d.date}T00:00:00`),
+      count: d.count
+    })) ?? []
   );
 
   const topSpeakerData = $derived(stats?.top_speakers ?? []);
@@ -137,6 +148,7 @@
                 y="label"
                 orientation="horizontal"
                 series={countSeries}
+                {...horizontalBarChartProps}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip />
@@ -159,6 +171,8 @@
                 value="value"
                 innerRadius={0.5}
                 cRange={[origAugChartConfig.原始.color, origAugChartConfig.增广.color]}
+                legend
+                padding={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip nameKey="label" />
@@ -174,7 +188,20 @@
         <Card.CardContent class="h-64">
           {#if dailyData.length}
             <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
-              <LineChart data={dailyData} x="date" series={countSeries}>
+              <LineChart
+                data={dailyData}
+                x="date"
+                y="count"
+                series={countSeries}
+                padding={{ ...defaultChartPadding(), left: 36, right: 12, bottom: 24 }}
+                props={{
+                  xAxis: {
+                    format: (d: Date) =>
+                      `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+                  },
+                  yAxis: { format: 'integer' }
+                }}
+              >
                 {#snippet tooltip()}
                   <Chart.Tooltip />
                 {/snippet}
@@ -197,6 +224,7 @@
                 y="name"
                 orientation="horizontal"
                 series={countSeries}
+                {...horizontalBarChartProps}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip />

@@ -80,6 +80,37 @@ augmentations:
   # 音量增广后是否削顶（防止过载）
   clip_after_volume: true
 
+  # audio_aug 九种 transform（与 librosa 并存，提交时双轨即时增广）
+  audio_aug:
+    enabled_categories: [positive, near_negative, incomplete]
+    per_category:
+      positive:
+        volume_gain:
+          - { gain_db: 6 }
+        speed_change:
+          - { speed_factor: 1.1 }
+        noise_mix:
+          - { snr_db: 15, seed: 0 }
+          - { snr_db: 10, seed: 1 }
+        subband_eq:
+          - recipe: subband_eq_v1.yaml
+        band_limit:
+          - { mode: freq, cutoff_hz: 4000, filter_order: 6 }
+        narrowband:
+          - { target_sample_rate: 8000 }
+        spectral_mask:
+          - { seed: 0 }
+        amp_distortion:
+          - recipe: amp_distortion_v1.yaml
+        signal_mimic:
+          - recipe: signal_mimic_v1.yaml
+      near_negative:
+        noise_mix:
+          - { snr_db: 20, seed: 0 }
+      incomplete:
+        narrowband:
+          - { target_sample_rate: 8000 }
+
 
 # =========================================================
 # 音频质量校验阈值

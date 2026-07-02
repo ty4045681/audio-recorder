@@ -11,6 +11,8 @@ from app.core.config import CSV_HEADERS
 from app.core import export as export_svc
 from app.db.models import Base
 from app.db import repository as repo
+from app.augmentation import librosa as librosa_aug
+from app.augmentation import planner as aug_planner
 from app.services import augmentation as aug
 from app.services import progress as progress_svc
 from app.services import quality as qc
@@ -67,7 +69,7 @@ def test_quality_check_accepts_tone():
 
 def test_plan_augmentations_positive():
     tasks = aug.plan_augmentations("positive")
-    assert len(tasks) > 0
+    assert len(tasks) == 48
     assert all(len(t) == 4 for t in tasks)
 
 
@@ -178,10 +180,12 @@ def test_export_roundtrip_after_submit(db, speaker, tmp_path, monkeypatch):
 
 
 def test_apply_transforms_order(monkeypatch):
+    from app.augmentation import librosa as librosa_aug
+
     call_order: list[str] = []
-    original_speed = aug.aug_speed
-    original_pitch = aug.aug_pitch
-    original_volume = aug.aug_volume
+    original_speed = librosa_aug.aug_speed
+    original_pitch = librosa_aug.aug_pitch
+    original_volume = librosa_aug.aug_volume
 
     def track_speed(y, rate):
         call_order.append("speed")
@@ -195,13 +199,13 @@ def test_apply_transforms_order(monkeypatch):
         call_order.append("volume")
         return original_volume(y, db_val, clip=clip)
 
-    monkeypatch.setattr(aug, "aug_speed", track_speed)
-    monkeypatch.setattr(aug, "aug_pitch", track_pitch)
-    monkeypatch.setattr(aug, "aug_volume", track_volume)
+    monkeypatch.setattr(librosa_aug, "aug_speed", track_speed)
+    monkeypatch.setattr(librosa_aug, "aug_pitch", track_pitch)
+    monkeypatch.setattr(librosa_aug, "aug_volume", track_volume)
 
     y = _tone(duration=0.5, amp=0.3)
     transforms = [("speed", 1.15), ("pitch", 2.0), ("volume", 6.0)]
-    out = aug.apply_transforms(y, transforms)
+    out = librosa_aug.apply_transforms(y, transforms)
     assert call_order == ["speed", "pitch", "volume"]
     assert out.dtype == np.float32
     assert len(out) > 0
@@ -228,8 +232,8 @@ def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
     monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
 
-    expected_aug = len(aug.plan_augmentations("positive"))
-    assert expected_aug == 48
+    expected_aug = len(aug_planner.plan_all_augmentations("positive"))
+    assert expected_aug == 58
 
     y = _tone(duration=1.2, amp=0.3)
     result = recording_svc.submit_record(

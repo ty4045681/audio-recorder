@@ -26,8 +26,18 @@ Phase 1 UX decisions for the KWS collection wizard.
 - WAV files — `data/record_data/<category>/...` (unchanged from Gradio layout)
 - CSV — export-only via `GET /api/v1/export/recording-info.csv` (no concurrent append)
 
+## Augmentation (Phase 3)
+
+Dual-track augmentation at submit time:
+
+- **Librosa** — volume / pitch / speed Cartesian product (`backend/app/augmentation/librosa.py`)
+- **audio_aug** — nine scipy-based transforms (`backend/app/augmentation/audio_aug/`), configured per category in `wake_words.yaml`
+
+Recipe files: `config/aug_recipes/` (from [audio_aug](https://github.com/ty4045681/audio_aug)).
+
 ## Not in Phase 1
 
-- Admin dashboard (`/admin/*`) — Phase 2
-- audio_aug nine augmentations — Phase 3
-- JWT auth — Phase 2
+- Admin dashboard (`/admin/*`) — Phase 2 ✓ implemented
+- audio_aug nine augmentations — Phase 3 ✓ integrated at submit time
+- JWT auth — Phase 2 ✓ implemented
+- Admin batch re-run for historical recordings — optional Phase 3b (not implemented)
