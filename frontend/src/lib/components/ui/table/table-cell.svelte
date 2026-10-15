@@ -10,6 +10,6 @@
 	}: HTMLAttributes<HTMLTableCellElement> & { children?: Snippet } = $props();
 </script>
 
-<td class={cn('p-4 align-middle [&:has([role=checkbox])]:pe-0', className)} {...restProps}>
+<td class={cn('px-4 py-2.5 align-middle [&:has([role=checkbox])]:pe-0', className)} {...restProps}>
 	{@render children?.()}
 </td>

@@ -132,11 +132,13 @@
 				<Card.CardTitle class="text-base">{$t('admin.qc.thresholds')}</Card.CardTitle>
 			</Card.CardHeader>
 			<Card.CardContent class="text-sm">
-				<p>{$t('admin.qc.peak_max', { value: stats.qc.quality_check.max_peak_dbfs })}</p>
-				<p>{$t('admin.qc.rms_min', { value: stats.qc.quality_check.min_rms_dbfs })}</p>
-				<p class="text-muted-foreground mt-2">
-					{$t('admin.qc.originals_total', { total: stats.qc.total_originals })}
-				</p>
+				<div class="grid gap-x-8 gap-y-3 sm:grid-cols-3">
+					<p>{$t('admin.qc.peak_max', { value: stats.qc.quality_check.max_peak_dbfs })}</p>
+					<p>{$t('admin.qc.rms_min', { value: stats.qc.quality_check.min_rms_dbfs })}</p>
+					<p class="text-muted-foreground">
+						{$t('admin.qc.originals_total', { total: stats.qc.total_originals })}
+					</p>
+				</div>
 			</Card.CardContent>
 		</Card.Card>
 

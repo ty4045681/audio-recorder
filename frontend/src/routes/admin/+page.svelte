@@ -127,7 +127,7 @@
 
 <svelte:head><title>{$t('admin.dashboard.title')}</title></svelte:head>
 
-<div class="space-y-5">
+<div class="space-y-4">
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-semibold">{$t('admin.dashboard.title')}</h1>
     <div class="flex gap-2">

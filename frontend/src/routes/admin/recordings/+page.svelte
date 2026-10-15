@@ -92,7 +92,7 @@
 	<h1 class="text-2xl font-semibold">{$t('admin.recordings.title')}</h1>
 
 	<Card.Card>
-		<Card.CardContent class="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">
+		<Card.CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			<Select
 				bind:value={category}
 				items={categoryItems}
@@ -119,7 +119,7 @@
 	{/if}
 
 	<Card.Card>
-		<Card.CardContent class="pt-6">
+		<Card.CardContent>
 			{#if loading}
 				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}

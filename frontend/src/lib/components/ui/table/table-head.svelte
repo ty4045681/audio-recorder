@@ -12,7 +12,7 @@
 
 <th
 	class={cn(
-		'text-muted-foreground h-12 px-4 text-start align-middle font-medium [&:has([role=checkbox])]:pe-0',
+		'text-muted-foreground h-10 px-4 text-start align-middle font-medium whitespace-nowrap [&:has([role=checkbox])]:pe-0',
 		className
 	)}
 	{...restProps}

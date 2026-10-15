@@ -67,7 +67,7 @@
 	</div>
 
 	<Card.Card>
-		<Card.CardContent class="flex gap-2 pt-6">
+		<Card.CardContent class="flex gap-2">
 			<Input
 				bind:value={search}
 				placeholder={$t('admin.speakers.search_placeholder')}
@@ -84,7 +84,7 @@
 	</Card.Card>
 
 	<Card.Card>
-		<Card.CardContent class="pt-6">
+		<Card.CardContent>
 			{#if loading}
 				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}
