@@ -6,6 +6,7 @@ import numpy as np
 import librosa
 
 from app.core.config import get_settings
+from app.schemas.api import QcIssue
 
 
 def get_sample_rate() -> int:
@@ -40,47 +41,64 @@ def measure(y: np.ndarray) -> dict[str, float]:
     }
 
 
-def quality_check(y: np.ndarray, category: str) -> tuple[bool, list[str], dict[str, float]]:
+def quality_check(y: np.ndarray, category: str) -> tuple[bool, list[QcIssue], dict[str, float]]:
     settings = get_settings()
     categories = settings["categories"]
     qc_cfg = settings["quality_check"]
     stats = measure(y)
-    errors: list[str] = []
+    errors: list[QcIssue] = []
 
-    cat_cfg = categories[category]
+    cat_cfg = categories.get(category, {})
     min_dur, max_dur = cat_cfg.get("duration_range", [0.5, 2.5])
 
     if stats["duration"] < min_dur:
         errors.append(
-            f"⏱ 录音过短：{stats['duration']:.2f}s（要求 {min_dur}–{max_dur}s）。请按提示语完整朗读。"
+            QcIssue(
+                code="qc.too_short",
+                params={"duration": stats["duration"], "min": min_dur, "max": max_dur},
+            )
         )
     elif stats["duration"] > max_dur:
         errors.append(
-            f"⏱ 录音过长：{stats['duration']:.2f}s（要求 {min_dur}–{max_dur}s）。请只朗读一遍、不要拖音。"
+            QcIssue(
+                code="qc.too_long",
+                params={"duration": stats["duration"], "min": min_dur, "max": max_dur},
+            )
         )
 
     if stats["peak_dbfs"] > qc_cfg["max_peak_dbfs"]:
         errors.append(
-            f"🔊 存在削波/过载（峰值 {stats['peak_dbfs']:.2f} dBFS > {qc_cfg['max_peak_dbfs']} dBFS）。"
-            "请离麦克风远一些或调低输入增益。"
+            QcIssue(
+                code="qc.clipping",
+                params={"peak": stats["peak_dbfs"], "max": qc_cfg["max_peak_dbfs"]},
+            )
         )
 
     if stats["peak_dbfs"] < qc_cfg["min_peak_dbfs"]:
         errors.append(
-            f"🔉 峰值过低（{stats['peak_dbfs']:.2f} dBFS < {qc_cfg['min_peak_dbfs']} dBFS）。"
-            "请离麦克风近一些或调高输入增益。"
+            QcIssue(
+                code="qc.peak_too_low",
+                params={"peak": stats["peak_dbfs"], "min": qc_cfg["min_peak_dbfs"]},
+            )
         )
 
     if stats["rms_dbfs"] < qc_cfg["min_rms_dbfs"]:
         errors.append(
-            f"🤫 整体音量过低（RMS {stats['rms_dbfs']:.2f} dBFS < {qc_cfg['min_rms_dbfs']} dBFS）。"
-            "是不是没说话？请重新录制。"
+            QcIssue(
+                code="qc.rms_too_low",
+                params={"rms": stats["rms_dbfs"], "min": qc_cfg["min_rms_dbfs"]},
+            )
         )
 
     if stats["nonsilent_ratio"] < qc_cfg["min_nonsilent_ratio"]:
         errors.append(
-            f"🔇 非静音占比仅 {stats['nonsilent_ratio'] * 100:.0f}% "
-            f"< {qc_cfg['min_nonsilent_ratio'] * 100:.0f}%。录音里大部分都是静音。"
+            QcIssue(
+                code="qc.too_much_silence",
+                params={
+                    "ratio": stats["nonsilent_ratio"],
+                    "min": qc_cfg["min_nonsilent_ratio"],
+                },
+            )
         )
 
     return len(errors) == 0, errors, stats

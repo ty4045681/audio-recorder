@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
-from collections import defaultdict
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
-from app.db.models import Recording, Session as RecordSession, Speaker
+from app.db.models import (
+    TASK_ARCHIVED,
+    TASK_PUBLISHED,
+    Recording,
+    RecordingTask,
+    RecordingTaskItem,
+    Session as RecordSession,
+    Speaker,
+)
 
 
 @dataclass
@@ -23,6 +30,15 @@ class RecordingFilters:
     date_from: date | None = None
     date_to: date | None = None
     search: str | None = None
+    task_id: int | None = None
+
+
+@dataclass(frozen=True)
+class TaskItemSpec:
+    category: str
+    text: str
+    repeats: int
+    sample_audio: str | None = None
 
 
 def _recording_filters_stmt(filters: RecordingFilters | None):
@@ -49,6 +65,14 @@ def _recording_filters_stmt(filters: RecordingFilters | None):
             Speaker.name.ilike(q)
             | Recording.wake_word.ilike(q)
             | Recording.category.ilike(q)
+        )
+    if filters.task_id is not None:
+        stmt = stmt.where(
+            Recording.task_item_id.in_(
+                select(RecordingTaskItem.id).where(
+                    RecordingTaskItem.task_id == filters.task_id
+                )
+            )
         )
     return stmt
 
@@ -103,23 +127,121 @@ def get_session_with_speaker(db: Session, session_id: int) -> tuple[RecordSessio
     return sess, speaker
 
 
-def get_original_counts(db: Session, speaker_id: int) -> dict[str, dict[str, int]]:
-    """counts[category][wake_word] -> int"""
-    rows = db.execute(
-        select(Recording.category, Recording.wake_word, func.count())
-        .where(Recording.speaker_id == speaker_id, Recording.is_original.is_(True))
-        .group_by(Recording.category, Recording.wake_word)
-    ).all()
-    counts: dict[str, dict[str, int]] = defaultdict(lambda: defaultdict(int))
-    for category, wake_word, cnt in rows:
-        counts[category][wake_word] = cnt
-    return counts
+def list_tasks(db: Session) -> list[RecordingTask]:
+    return list(db.scalars(select(RecordingTask).order_by(RecordingTask.id.desc())).all())
+
+
+def get_task(db: Session, task_id: int) -> RecordingTask | None:
+    return db.get(RecordingTask, task_id)
+
+
+def get_published_task(db: Session) -> RecordingTask | None:
+    return db.scalars(
+        select(RecordingTask).where(RecordingTask.status == TASK_PUBLISHED).limit(1)
+    ).first()
+
+
+def task_items(db: Session, task_id: int) -> list[RecordingTaskItem]:
+    return list(
+        db.scalars(
+            select(RecordingTaskItem)
+            .where(RecordingTaskItem.task_id == task_id)
+            .order_by(RecordingTaskItem.position)
+        ).all()
+    )
+
+
+def create_task(db: Session, *, title: str, items: Sequence[TaskItemSpec]) -> RecordingTask:
+    task = RecordingTask(title=title)
+    db.add(task)
+    db.flush()
+    _write_items(db, task.id, items)
+    return task
+
+
+def replace_task(
+    db: Session, task: RecordingTask, *, title: str, items: Sequence[TaskItemSpec]
+) -> RecordingTask:
+    task.title = title
+    db.flush()
+    for item in task_items(db, task.id):
+        db.delete(item)
+    db.flush()
+    _write_items(db, task.id, items)
+    return task
+
+
+def _write_items(db: Session, task_id: int, items: Sequence[TaskItemSpec]) -> None:
+    for position, spec in enumerate(items):
+        db.add(
+            RecordingTaskItem(
+                task_id=task_id,
+                position=position,
+                category=spec.category,
+                text=spec.text,
+                repeats=spec.repeats,
+                sample_audio=spec.sample_audio,
+            )
+        )
+    db.flush()
+
+
+def delete_task(db: Session, task: RecordingTask) -> None:
+    for item in task_items(db, task.id):
+        db.delete(item)
+    db.flush()
+    db.delete(task)
+    db.flush()
+
+
+def archive_published_tasks(db: Session, *, except_task_id: int) -> int:
+    result = db.execute(
+        update(RecordingTask)
+        .where(RecordingTask.status == TASK_PUBLISHED, RecordingTask.id != except_task_id)
+        .values(status=TASK_ARCHIVED)
+    )
+    return int(result.rowcount or 0)
+
+
+def backfill_task_item_id(db: Session, item: RecordingTaskItem) -> int:
+    result = db.execute(
+        update(Recording)
+        .where(
+            Recording.task_item_id.is_(None),
+            Recording.category == item.category,
+            Recording.wake_word == item.text,
+        )
+        .values(task_item_id=item.id)
+    )
+    return int(result.rowcount or 0)
+
+
+def task_item_original_counts(
+    db: Session, *, task_id: int | None = None, speaker_id: int | None = None
+) -> list[tuple[int, int, int]]:
+    """(task_item_id, speaker_id, originals) for every take bound to a task item."""
+    stmt = (
+        select(Recording.task_item_id, Recording.speaker_id, func.count())
+        .where(Recording.is_original.is_(True), Recording.task_item_id.is_not(None))
+        .group_by(Recording.task_item_id, Recording.speaker_id)
+    )
+    if speaker_id is not None:
+        stmt = stmt.where(Recording.speaker_id == speaker_id)
+    if task_id is not None:
+        stmt = stmt.where(
+            Recording.task_item_id.in_(
+                select(RecordingTaskItem.id).where(RecordingTaskItem.task_id == task_id)
+            )
+        )
+    rows = db.execute(stmt).all()
+    return [(int(item_id), int(sp_id), int(cnt)) for item_id, sp_id, cnt in rows]
 
 
 def insert_recording(
     db: Session,
     *,
     speaker_id: int,
+    task_item_id: int | None = None,
     group_id: str,
     category: str,
     wake_word: str,
@@ -135,6 +257,7 @@ def insert_recording(
 ) -> Recording:
     rec = Recording(
         speaker_id=speaker_id,
+        task_item_id=task_item_id,
         group_id=group_id,
         category=category,
         wake_word=wake_word,

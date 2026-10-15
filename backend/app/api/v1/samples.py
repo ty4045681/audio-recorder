@@ -1,25 +1,27 @@
 from __future__ import annotations
 
-from pathlib import Path
-
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 
-from app.core.config import PROJECT_ROOT
+from app.core import config as app_config
 
 router = APIRouter(prefix="/samples", tags=["samples"])
+
+_PREFIX = "samples/"
 
 
 @router.get("/{path:path}")
 def get_sample(path: str):
-    # Only serve files under project root (config references samples/...)
-    candidate = (PROJECT_ROOT / path).resolve()
+    """Reference clips live only under SAMPLES_DIR; nothing else on disk is served."""
+    name = path[len(_PREFIX) :] if path.startswith(_PREFIX) else path
+    samples_dir = app_config.SAMPLES_DIR.resolve()
+    candidate = (samples_dir / name).resolve()
     try:
-        candidate.relative_to(PROJECT_ROOT.resolve())
+        candidate.relative_to(samples_dir)
     except ValueError:
-        raise HTTPException(status_code=403, detail="Forbidden")
+        raise HTTPException(status_code=403, detail="forbidden_path")
 
     if not candidate.is_file():
-        raise HTTPException(status_code=404, detail="Sample not found")
+        raise HTTPException(status_code=404, detail="sample_not_found")
 
     return FileResponse(candidate)

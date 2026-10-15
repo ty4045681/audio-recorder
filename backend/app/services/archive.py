@@ -16,6 +16,7 @@ from app.core.export import _row_to_csv
 from app.db import repository as repo
 
 _BATCH_SIZE = 200
+_SEGMENT_LIMIT = 100
 
 
 def _filters(
@@ -25,6 +26,7 @@ def _filters(
     originals_only: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
+    task_id: int | None = None,
 ) -> repo.RecordingFilters:
     return repo.RecordingFilters(
         category=category,
@@ -32,7 +34,14 @@ def _filters(
         is_original=True if originals_only else None,
         date_from=date_from,
         date_to=date_to,
+        task_id=task_id,
     )
+
+
+def _arc_segment(value: str) -> str:
+    """An authored line can contain '/', which would nest itself inside the archive."""
+    cleaned = "".join(c if c.isalnum() or c in "-_. " else "_" for c in (value or ""))
+    return cleaned.strip(". ")[:_SEGMENT_LIMIT] or "_"
 
 
 def _csv_byte_chunks(db: Session, filters: repo.RecordingFilters) -> Iterator[bytes]:
@@ -57,6 +66,7 @@ def build_recordings_zip(
     originals_only: bool = False,
     date_from: date | None = None,
     date_to: date | None = None,
+    task_id: int | None = None,
     include_csv: bool = False,
 ) -> tuple[Iterator[bytes], int]:
     """Return (streaming byte iterator, matching file count)."""
@@ -66,6 +76,7 @@ def build_recordings_zip(
         originals_only=originals_only,
         date_from=date_from,
         date_to=date_to,
+        task_id=task_id,
     )
     total = repo.count_recordings(db, filters)
     missing: list[str] = []
@@ -75,7 +86,10 @@ def build_recordings_zip(
 
         for rec, _speaker in repo.iter_recordings(db, filters, batch_size=_BATCH_SIZE):
             path = (app_config.PROJECT_ROOT / rec.file_path).resolve()
-            arcname = f"{rec.category}/{rec.wake_word}/{rec.group_id}/{path.name}"
+            arcname = (
+                f"{_arc_segment(rec.category)}/{_arc_segment(rec.wake_word)}"
+                f"/{_arc_segment(rec.group_id)}/{path.name}"
+            )
             if path.is_file():
                 zs.add_path(path, arcname)
             else:

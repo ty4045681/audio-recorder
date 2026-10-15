@@ -12,6 +12,7 @@ from pathlib import Path
 import librosa
 import numpy as np
 import soundfile as sf
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.config import PROJECT_ROOT, RECORD_DATA_DIR, get_settings
@@ -22,6 +23,7 @@ from app.augmentation import librosa as librosa_aug
 from app.augmentation.audio_aug import registry as aa_registry
 from app.augmentation.planner import AugTask, plan_all_augmentations
 from app.services import quality as qc
+from app.services import tasks as tasks_svc
 
 log = logging.getLogger(__name__)
 
@@ -68,13 +70,15 @@ class RecordingResult:
         self,
         *,
         success: bool,
-        message: str = "",
-        errors: list[str] | None = None,
+        code: str,
+        params: dict[str, str | float | int] | None = None,
+        errors: list[qc.QcIssue] | None = None,
         group_id: str | None = None,
         aug_count: int = 0,
     ):
         self.success = success
-        self.message = message
+        self.code = code
+        self.params = params or {}
         self.errors = errors or []
         self.group_id = group_id
         self.aug_count = aug_count
@@ -88,15 +92,23 @@ def submit_record(
     audio_path: str | Path | None = None,
     category: str,
     wake_word: str,
+    task_item_id: int | None = None,
 ) -> RecordingResult:
     name = (speaker.name or "").strip()
     wake_word = (wake_word or "").strip()
 
     if not audio_data and not audio_path:
-        return RecordingResult(success=False, message="❌ 未检测到录音文件，请先录制。")
+        return RecordingResult(success=False, code="record.error.no_audio")
 
     if not name or not category or not wake_word:
-        return RecordingResult(success=False, message="❌ 关键信息缺失（姓名 / 类别 / 词条）。")
+        return RecordingResult(success=False, code="record.error.missing_info")
+
+    # A publish that commits while this take holds only a read snapshot kills the insert below.
+    try:
+        tasks_svc.acquire_write_lock(db)
+    except OperationalError as exc:
+        log.warning("[SUBMIT BUSY] %s", exc)
+        return RecordingResult(success=False, code="record.error.busy")
 
     try:
         if audio_data:
@@ -104,14 +116,17 @@ def submit_record(
         else:
             y = load_audio_path(audio_path)  # type: ignore[arg-type]
     except Exception as e:
-        return RecordingResult(success=False, message=f"❌ 读取录音失败：{e}")
+        db.rollback()
+        log.warning("[SUBMIT READ FAIL] %s", e)
+        return RecordingResult(success=False, code="record.error.read_failed")
 
     ok, errors, stats = qc.quality_check(y, category)
     if not ok:
+        db.rollback()
         log.info("[QC FAIL] name=%s cat=%s text=%s stats=%s", name, category, wake_word, stats)
         return RecordingResult(
             success=False,
-            message="⚠️ 录音不合格，请重新录制：",
+            code="record.error.qc_failed",
             errors=errors,
         )
 
@@ -174,6 +189,7 @@ def submit_record(
         repo.insert_recording(
             db,
             speaker_id=speaker.id,
+            task_item_id=task_item_id,
             group_id=group_id,
             category=category,
             wake_word=wake_word,
@@ -193,6 +209,7 @@ def submit_record(
             repo.insert_recording(
                 db,
                 speaker_id=speaker.id,
+                task_item_id=task_item_id,
                 group_id=group_id,
                 category=category,
                 wake_word=wake_word,
@@ -217,7 +234,7 @@ def submit_record(
             except OSError:
                 pass
         log.exception("[SUBMIT FAIL] %s", e)
-        return RecordingResult(success=False, message=f"❌ 保存失败：{e}")
+        return RecordingResult(success=False, code="record.error.save_failed")
 
     log.info(
         "[OK] name=%s cat=%s text=%s group=%s +%d aug (librosa=%d audio_aug=%d)",
@@ -230,14 +247,14 @@ def submit_record(
         audio_aug_n,
     )
 
-    summary = (
-        f"✅ 保存成功 — 类别 {category} / 词条 {wake_word} / 组 {group_id}\n"
-        f"原始：{orig_path_rel}（{stats['duration']:.2f}s）\n"
-        f"增广：{librosa_n} librosa + {audio_aug_n} audio_aug（共 {len(aug_results)} 个文件）"
-    )
     return RecordingResult(
         success=True,
-        message=summary,
+        code="record.success.saved",
+        params={
+            "group_id": group_id,
+            "duration": stats["duration"],
+            "aug_count": len(aug_results),
+        },
         group_id=group_id,
         aug_count=len(aug_results),
     )

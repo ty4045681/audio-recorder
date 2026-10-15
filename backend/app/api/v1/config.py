@@ -1,27 +1,49 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from fastapi import APIRouter
 
-from app.core.config import CATEGORY_LABELS, get_settings
-from app.db.session import get_db
-from app.schemas.api import ConfigResponse
+from app.core.config import get_settings
+from app.schemas.api import ChoiceOption, ConfigResponse
 
 router = APIRouter(prefix="/config", tags=["config"])
+
+CATEGORY_IDS = ["positive", "near_negative", "incomplete", "free_speech"]
+GENDER_CHOICES = [("male", "gender.male"), ("female", "gender.female")]
+AGE_CHOICES = [
+    ("<18", "age.lt18"),
+    ("18~25", "age.18_25"),
+    ("26~35", "age.26_35"),
+    ("36~45", "age.36_45"),
+    ("46~60", "age.46_60"),
+    (">60", "age.gt60"),
+]
+ENV_CHOICES = [
+    ("办公室", "env.office"),
+    ("家中", "env.home"),
+    ("户外", "env.outdoor"),
+    ("嘈杂环境", "env.noisy"),
+]
+MIC_DIST_CHOICES = [
+    ("近 (<10cm)", "mic.near"),
+    ("中 (15-25cm)", "mic.mid"),
+    ("远 (>30cm)", "mic.far"),
+]
+
+
+def _options(pairs: list[tuple[str, str]]) -> list[ChoiceOption]:
+    return [ChoiceOption(value=value, key=key) for value, key in pairs]
 
 
 @router.get("", response_model=ConfigResponse)
 def get_config():
     settings = get_settings()
     return ConfigResponse(
-        categories=settings["categories"],
-        category_labels=CATEGORY_LABELS,
-        category_legend=settings["category_legend"],
         quality_check=settings["quality_check"],
         sample_rate=settings["sample_rate"],
         history_limit=settings["history_limit"],
-        gender_choices=["male", "female"],
-        age_choices=["<18", "18~25", "26~35", "36~45", "46~60", ">60"],
-        env_choices=["办公室", "家中", "户外", "嘈杂环境"],
-        mic_dist_choices=["近 (<10cm)", "中 (15-25cm)", "远 (>30cm)"],
+        category_ids=CATEGORY_IDS,
+        gender_choices=_options(GENDER_CHOICES),
+        age_choices=_options(AGE_CHOICES),
+        env_choices=_options(ENV_CHOICES),
+        mic_dist_choices=_options(MIC_DIST_CHOICES),
     )

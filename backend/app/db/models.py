@@ -3,9 +3,27 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Literal
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+TaskStatus = Literal["draft", "published", "archived"]
+TASK_DRAFT: TaskStatus = "draft"
+TASK_PUBLISHED: TaskStatus = "published"
+TASK_ARCHIVED: TaskStatus = "archived"
 
 
 class Base(DeclarativeBase):
@@ -37,11 +55,60 @@ class Session(Base):
     speaker: Mapped[Speaker] = relationship(back_populates="sessions")
 
 
+class RecordingTask(Base):
+    __tablename__ = "recording_tasks"
+    __table_args__ = (
+        Index(
+            "uq_one_published_task",
+            "status",
+            unique=True,
+            sqlite_where=text("status = 'published'"),
+        ),
+        CheckConstraint(
+            "(status = 'draft' AND published_at IS NULL)"
+            " OR (status IN ('published', 'archived') AND published_at IS NOT NULL)",
+            name="ck_recording_tasks_status_published_at",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(256), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default=TASK_DRAFT)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    published_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    items: Mapped[list[RecordingTaskItem]] = relationship(
+        back_populates="task",
+        order_by="RecordingTaskItem.position",
+        cascade="all, delete-orphan",
+    )
+
+
+class RecordingTaskItem(Base):
+    __tablename__ = "recording_task_items"
+    __table_args__ = (
+        UniqueConstraint("task_id", "position", name="uq_recording_task_items_position"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    task_id: Mapped[int] = mapped_column(ForeignKey("recording_tasks.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    category: Mapped[str] = mapped_column(String(64), nullable=False)
+    text: Mapped[str] = mapped_column(Text, nullable=False)
+    repeats: Mapped[int] = mapped_column(Integer, nullable=False)
+    sample_audio: Mapped[str | None] = mapped_column(String(512))
+
+    task: Mapped[RecordingTask] = relationship(back_populates="items")
+
+
 class Recording(Base):
     __tablename__ = "recordings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     speaker_id: Mapped[int] = mapped_column(ForeignKey("speakers.id"), nullable=False)
+    task_item_id: Mapped[int | None] = mapped_column(
+        ForeignKey("recording_task_items.id"), index=True
+    )
     group_id: Mapped[str] = mapped_column(String(64), nullable=False)
     category: Mapped[str] = mapped_column(String(64), nullable=False)
     wake_word: Mapped[str] = mapped_column(Text, nullable=False)
