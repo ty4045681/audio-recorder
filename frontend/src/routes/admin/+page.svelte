@@ -7,9 +7,6 @@
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Chart from '$lib/components/ui/chart/index.js';
 
-  const PRIMARY = 'hsl(168 55% 27%)';
-  const MUTED = 'hsl(34 14% 80%)';
-
   let stats = $state<AdminStatsResponse | null>(null);
   let error = $state('');
   let loading = $state(true);
@@ -20,15 +17,15 @@
   const rtl = $derived(directionFor($locale) === 'rtl');
   const yAxisPlacement = $derived<'left' | 'right'>(rtl ? 'right' : 'left');
 
-  const countChartConfig = $derived({
-    count: { label: $t('admin.chart.count'), color: PRIMARY }
+  const countConfig = $derived({
+    count: { label: $t('admin.chart.count'), color: Chart.ink.lead }
   } satisfies Chart.ChartConfig);
 
   const countSeries = $derived([
     {
       key: 'count',
-      label: countChartConfig.count.label,
-      color: countChartConfig.count.color
+      label: countConfig.count.label,
+      color: countConfig.count.color
     }
   ]);
 
@@ -36,31 +33,37 @@
   const augmentedLabel = $derived($t('admin.chart.series_augmented'));
 
   // The pie looks its tooltip label up by text, so the config is keyed by the translated label.
-  const origAugChartConfig = $derived({
-    [originalLabel]: { label: originalLabel, color: PRIMARY },
-    [augmentedLabel]: { label: augmentedLabel, color: MUTED }
+  const origAugConfig = $derived({
+    [originalLabel]: { label: originalLabel, color: Chart.ink.lead },
+    [augmentedLabel]: { label: augmentedLabel, color: Chart.ink.sibling }
   } satisfies Chart.ChartConfig);
 
-  const completionChartConfig = $derived({
-    done: { label: $t('admin.chart.done'), color: PRIMARY },
-    target: { label: $t('admin.chart.target'), color: MUTED }
+  const completionConfig = $derived({
+    done: { label: $t('admin.chart.done'), color: Chart.ink.lead },
+    target: { label: $t('admin.chart.target'), color: Chart.ink.context }
   } satisfies Chart.ChartConfig);
 
-  const horizontalBarChartProps = $derived({
-    padding: {
+  /** Horizontal bars need a gutter wide enough for the longest name, which differs per language. */
+  function barPadding(labels: string[]) {
+    const side = Chart.gutter(labels);
+    return {
       ...defaultChartPadding(),
-      ...(rtl ? { left: 12, right: 96 } : { left: 96, right: 12 })
-    },
-    props: {
-      xAxis: { format: 'integer' as const },
-      yAxis: { format: 'none' as const, placement: yAxisPlacement }
-    }
-  });
+      ...(rtl ? { left: 12, right: side } : { left: side, right: 12 })
+    };
+  }
 
-  const dailyChartPadding = $derived({
+  const dailyPadding = $derived({
     ...defaultChartPadding(),
     ...(rtl ? { left: 12, right: 36 } : { left: 36, right: 12 }),
-    bottom: 24
+    bottom: 28
+  });
+
+  const labelledPadding = $derived({ ...defaultChartPadding(), bottom: 36 });
+
+  /** The axis label names the unit, so the tick labels stay bare bin edges. */
+  const secondsAxis = $derived({
+    label: $t('admin.chart.axis_seconds'),
+    labelPlacement: 'end' as const
   });
 
   onMount(async () => {
@@ -102,8 +105,16 @@
   const origAugData = $derived(
     stats?.original_vs_augmented
       ? [
-          { label: originalLabel, value: stats.original_vs_augmented.original },
-          { label: augmentedLabel, value: stats.original_vs_augmented.augmented }
+          {
+            label: originalLabel,
+            value: stats.original_vs_augmented.original,
+            color: Chart.ink.lead
+          },
+          {
+            label: augmentedLabel,
+            value: stats.original_vs_augmented.augmented,
+            color: Chart.ink.sibling
+          }
         ]
       : []
   );
@@ -119,10 +130,30 @@
 
   const durationData = $derived(
     stats?.duration_histogram.map((b) => ({
-      label: `${b.bin_start}-${b.bin_end}s`,
+      label: `${b.bin_start}-${b.bin_end}`,
       count: b.count
     })) ?? []
   );
+
+  const twoDigits = (n: number) => String(n).padStart(2, '0');
+  const tickDay = (d: Date) => `${twoDigits(d.getMonth() + 1)}-${twoDigits(d.getDate())}`;
+  const fullDay = (value: unknown) =>
+    value instanceof Date
+      ? `${value.getFullYear()}-${twoDigits(value.getMonth() + 1)}-${twoDigits(value.getDate())}`
+      : String(value);
+
+  const categoryChart = $derived({
+    padding: barPadding(categoryData.map((d) => d.label)),
+    props: Chart.barProps(
+      Chart.gridAxis(),
+      Chart.plainAxis({ format: 'none', placement: yAxisPlacement })
+    )
+  });
+
+  const speakerChart = $derived({
+    padding: barPadding(topSpeakerData.map((d) => d.name)),
+    props: categoryChart.props
+  });
 </script>
 
 <svelte:head><title>{$t('admin.dashboard.title')}</title></svelte:head>
@@ -176,22 +207,25 @@
           <Card.CardTitle class="text-base">{$t('admin.chart.category_counts')}</Card.CardTitle>
         </Card.CardHeader>
         <Card.CardContent class="h-64">
-          {#if categoryData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
+          <Chart.Container config={countConfig} class="aspect-auto h-[236px] w-full">
+            {#if Chart.isBlank(categoryData, (d) => d.count)}
+              <Chart.Empty label={$t('admin.common.no_data')} />
+            {:else}
               <BarChart
                 data={categoryData}
                 x="count"
                 y="label"
                 orientation="horizontal"
                 series={countSeries}
-                {...horizontalBarChartProps}
+                grid={false}
+                {...categoryChart}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip />
                 {/snippet}
               </BarChart>
-            </Chart.Container>
-          {/if}
+            {/if}
+          </Chart.Container>
         </Card.CardContent>
       </Card.Card>
 
@@ -200,24 +234,26 @@
           <Card.CardTitle class="text-base">{$t('admin.chart.original_vs_augmented')}</Card.CardTitle>
         </Card.CardHeader>
         <Card.CardContent class="h-64">
-          {#if origAugData.length}
-            <Chart.Container config={origAugChartConfig} class="aspect-auto h-[236px] w-full">
+          <Chart.Container config={origAugConfig} class="aspect-auto h-[236px] w-full">
+            {#if Chart.isBlank(origAugData, (d) => d.value)}
+              <Chart.Empty label={$t('admin.common.no_data')} />
+            {:else}
               <PieChart
                 data={origAugData}
                 key="label"
                 label="label"
                 value="value"
                 innerRadius={0.5}
-                cRange={[PRIMARY, MUTED]}
-                legend
-                padding={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                cRange={[Chart.ink.lead, Chart.ink.sibling]}
+                legend={{ placement: 'bottom' }}
+                padding={{ top: 8, bottom: 44, left: 8, right: 8 }}
               >
                 {#snippet tooltip()}
-                  <Chart.Tooltip nameKey="label" />
+                  <Chart.Tooltip nameKey="label" hideLabel />
                 {/snippet}
               </PieChart>
-            </Chart.Container>
-          {/if}
+            {/if}
+          </Chart.Container>
         </Card.CardContent>
       </Card.Card>
 
@@ -226,30 +262,29 @@
           <Card.CardTitle class="text-base">{$t('admin.chart.daily')}</Card.CardTitle>
         </Card.CardHeader>
         <Card.CardContent class="h-64">
-          {#if dailyData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
+          <Chart.Container config={countConfig} class="aspect-auto h-[236px] w-full">
+            {#if Chart.isBlank(dailyData, (d) => d.count)}
+              <Chart.Empty label={$t('admin.common.no_data')} />
+            {:else}
               <LineChart
                 data={dailyData}
                 x="date"
                 y="count"
                 series={countSeries}
-                padding={dailyChartPadding}
+                padding={dailyPadding}
+                grid={false}
+                points={Chart.point}
                 props={{
-                  xAxis: {
-                    format: (d: Date) =>
-                      `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-                  },
-                  yAxis: { format: 'integer', placement: yAxisPlacement }
+                  xAxis: Chart.plainAxis({ format: tickDay }),
+                  yAxis: Chart.gridAxis({ placement: yAxisPlacement })
                 }}
               >
                 {#snippet tooltip()}
-                  <Chart.Tooltip />
+                  <Chart.Tooltip labelFormatter={fullDay} />
                 {/snippet}
               </LineChart>
-            </Chart.Container>
-          {:else}
-            <p class="text-muted-foreground text-sm">{$t('admin.common.no_data')}</p>
-          {/if}
+            {/if}
+          </Chart.Container>
         </Card.CardContent>
       </Card.Card>
 
@@ -258,22 +293,25 @@
           <Card.CardTitle class="text-base">{$t('admin.chart.top_speakers')}</Card.CardTitle>
         </Card.CardHeader>
         <Card.CardContent class="h-64">
-          {#if topSpeakerData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
+          <Chart.Container config={countConfig} class="aspect-auto h-[236px] w-full">
+            {#if Chart.isBlank(topSpeakerData, (d) => d.count)}
+              <Chart.Empty label={$t('admin.common.no_data')} />
+            {:else}
               <BarChart
                 data={topSpeakerData}
                 x="count"
                 y="name"
                 orientation="horizontal"
                 series={countSeries}
-                {...horizontalBarChartProps}
+                grid={false}
+                {...speakerChart}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip />
                 {/snippet}
               </BarChart>
-            </Chart.Container>
-          {/if}
+            {/if}
+          </Chart.Container>
         </Card.CardContent>
       </Card.Card>
 
@@ -282,20 +320,27 @@
           <Card.CardTitle class="text-base">{$t('admin.chart.duration_hist')}</Card.CardTitle>
         </Card.CardHeader>
         <Card.CardContent class="h-64">
-          {#if durationData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
+          <Chart.Container config={countConfig} class="aspect-auto h-[236px] w-full">
+            {#if Chart.isBlank(durationData, (d) => d.count)}
+              <Chart.Empty label={$t('admin.common.no_data')} />
+            {:else}
               <BarChart
                 data={durationData}
                 x="label"
-                axis="x"
                 series={countSeries}
+                padding={labelledPadding}
+                grid={false}
+                props={Chart.barProps(
+                  Chart.plainAxis(secondsAxis),
+                  Chart.gridAxis({ placement: yAxisPlacement })
+                )}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip />
                 {/snippet}
               </BarChart>
-            </Chart.Container>
-          {/if}
+            {/if}
+          </Chart.Container>
         </Card.CardContent>
       </Card.Card>
 
@@ -304,24 +349,31 @@
           <Card.CardTitle class="text-base">{$t('admin.chart.completion')}</Card.CardTitle>
         </Card.CardHeader>
         <Card.CardContent class="h-64">
-          {#if completionData.length}
-            <Chart.Container config={completionChartConfig} class="aspect-auto h-[236px] w-full">
+          <Chart.Container config={completionConfig} class="aspect-auto h-[236px] w-full">
+            {#if Chart.isBlank(completionData, (d) => d.done + d.target)}
+              <Chart.Empty label={$t('admin.common.no_data')} />
+            {:else}
               <BarChart
                 data={completionData}
                 x="label"
-                axis="x"
                 seriesLayout="group"
+                groupPadding={0.15}
                 series={[
-                  { key: 'done', label: completionChartConfig.done.label, color: completionChartConfig.done.color },
-                  { key: 'target', label: completionChartConfig.target.label, color: completionChartConfig.target.color }
+                  { key: 'done', label: completionConfig.done.label, color: completionConfig.done.color },
+                  { key: 'target', label: completionConfig.target.label, color: completionConfig.target.color }
                 ]}
+                grid={false}
+                props={Chart.barProps(
+                  Chart.plainAxis(),
+                  Chart.gridAxis({ placement: yAxisPlacement })
+                )}
               >
                 {#snippet tooltip()}
                   <Chart.Tooltip />
                 {/snippet}
               </BarChart>
-            </Chart.Container>
-          {/if}
+            {/if}
+          </Chart.Container>
         </Card.CardContent>
       </Card.Card>
     </div>

@@ -35,6 +35,7 @@ export const adminZh = {
   'admin.col.type': '类型',
   'admin.col.duration': '时长',
   'admin.col.peak': '峰值',
+  'admin.col.rms': 'RMS',
 
   'admin.chart.count': '数量',
   'admin.chart.duration_hist': '时长分布',
@@ -47,6 +48,8 @@ export const adminZh = {
   'admin.chart.completion': '各类别完成率',
   'admin.chart.done': '已完成',
   'admin.chart.target': '目标',
+  'admin.chart.axis_seconds': '秒',
+  'admin.chart.axis_dbfs': 'dBFS',
 
   'admin.dashboard.title': 'Dashboard',
   'admin.dashboard.export_csv': '导出 CSV',
@@ -75,6 +78,7 @@ export const adminZh = {
 
   'admin.qc.title': 'QC 分析',
   'admin.qc.peak_hist': '峰值 dBFS',
+  'admin.qc.rms_hist': 'RMS dBFS',
   'admin.qc.thresholds': 'QC 阈值',
   'admin.qc.peak_max': '峰值上限: {value} dBFS',
   'admin.qc.rms_min': 'RMS 下限: {value} dBFS',
@@ -277,6 +281,7 @@ export const adminEn: Record<keyof typeof adminZh, string> = {
   'admin.col.type': 'Type',
   'admin.col.duration': 'Duration',
   'admin.col.peak': 'Peak',
+  'admin.col.rms': 'RMS',
 
   'admin.chart.count': 'Count',
   'admin.chart.duration_hist': 'Duration distribution',
@@ -289,6 +294,8 @@ export const adminEn: Record<keyof typeof adminZh, string> = {
   'admin.chart.completion': 'Completion by category',
   'admin.chart.done': 'Done',
   'admin.chart.target': 'Target',
+  'admin.chart.axis_seconds': 'seconds',
+  'admin.chart.axis_dbfs': 'dBFS',
 
   'admin.dashboard.title': 'Dashboard',
   'admin.dashboard.export_csv': 'Export CSV',
@@ -317,6 +324,7 @@ export const adminEn: Record<keyof typeof adminZh, string> = {
 
   'admin.qc.title': 'QC analysis',
   'admin.qc.peak_hist': 'Peak dBFS',
+  'admin.qc.rms_hist': 'RMS dBFS',
   'admin.qc.thresholds': 'QC thresholds',
   'admin.qc.peak_max': 'Peak ceiling: {value} dBFS',
   'admin.qc.rms_min': 'RMS floor: {value} dBFS',
