@@ -491,6 +491,30 @@ def test_a_module_import_in_a_yaml_free_tree_finds_the_root(tmp_path):
     assert out.stdout.strip() == str(tmp_path.resolve())
 
 
+def test_the_project_root_covers_the_container_layout(tmp_path):
+    """The image copies the package to /app/app, one level shallower than a source checkout."""
+    core = tmp_path / "app" / "core"
+    core.mkdir(parents=True)
+    target = core / "config.py"
+    target.write_text(Path(app_config.__file__).read_text(encoding="utf-8"), encoding="utf-8")
+    script = (
+        "import importlib.util, sys;"
+        f"spec = importlib.util.spec_from_file_location('probe', r'{target}');"
+        "module = importlib.util.module_from_spec(spec);"
+        "sys.modules['probe'] = module;"
+        "spec.loader.exec_module(module);"
+        "print(module.PROJECT_ROOT)"
+    )
+    out = subprocess.run(
+        [sys.executable, "-c", script],
+        capture_output=True,
+        text=True,
+        env={**os.environ, "AUDIO_RECORDER_ROOT": ""},
+        check=True,
+    )
+    assert out.stdout.strip() == str(tmp_path.resolve())
+
+
 def test_the_project_root_honours_the_environment_override(tmp_path):
     assert (
         app_config.project_root(Path("/nonexistent/backend/app/core"), str(tmp_path))

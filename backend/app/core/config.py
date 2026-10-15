@@ -12,10 +12,17 @@ ENV_ROOT = "AUDIO_RECORDER_ROOT"
 
 
 def project_root(module_dir: Path, env_root: str | None = None) -> Path:
-    """<root>/backend/app/core -> <root>. The YAML is never consulted, so deleting it moves nothing."""
+    """The directory that holds config/ and data/.
+
+    A source checkout keeps the package at <root>/backend/app, while the image copies it to
+    <root>/app, so the package sits one level shallower there. Counting from the package rather
+    than from the module covers both, and AUDIO_RECORDER_ROOT covers anything else.
+    """
     if env_root:
         return Path(env_root).expanduser().resolve()
-    return Path(module_dir).resolve().parents[2]
+    package = Path(module_dir).resolve().parent
+    above = package.parent
+    return above.parent if above.name == "backend" else above
 
 
 PROJECT_ROOT = project_root(Path(__file__).parent, os.environ.get(ENV_ROOT))
