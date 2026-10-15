@@ -17,6 +17,28 @@ async function handleAuthError(res: Response): Promise<void> {
   }
 }
 
+/** A failed call carries the backend's stable code, which the caller translates. */
+export class AdminApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly detail: string
+  ) {
+    super(detail);
+    this.name = 'AdminApiError';
+  }
+}
+
+async function failure(res: Response): Promise<AdminApiError> {
+  const text = await res.text();
+  let detail = text || res.statusText;
+  try {
+    const body = JSON.parse(text) as { detail?: unknown };
+    if (typeof body.detail === 'string') detail = body.detail;
+  } catch {
+  }
+  return new AdminApiError(res.status, detail);
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
@@ -24,8 +46,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     await handleAuthError(res);
-    const text = await res.text();
-    throw new Error(text || res.statusText);
+    throw await failure(res);
   }
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) return res.json();
@@ -39,8 +60,7 @@ export async function requestBlob(path: string, init?: RequestInit): Promise<Blo
   });
   if (!res.ok) {
     await handleAuthError(res);
-    const text = await res.text();
-    throw new Error(text || res.statusText);
+    throw await failure(res);
   }
   return res.blob();
 }
@@ -135,6 +155,7 @@ export interface Paginated<T> {
 export interface ExportFilters {
   category?: string;
   speaker_id?: number;
+  task_id?: number;
   is_original?: boolean;
   originals_only?: boolean;
   date_from?: string;
@@ -149,14 +170,66 @@ export interface ExportCountResponse {
   csv_truncated: boolean;
 }
 
-function exportCountQuery(filters: ExportFilters = {}) {
-  return toQuery({
+export interface ExportTicketResponse {
+  ticket: string;
+  expires_in: number;
+}
+
+export type TaskStatus = 'draft' | 'published' | 'archived';
+
+export interface TaskSummary {
+  id: number;
+  title: string;
+  status: TaskStatus;
+  created_at: string;
+  published_at: string | null;
+  item_count: number;
+  total_repeats: number;
+  completed_repeats: number;
+}
+
+export interface TaskItem {
+  id: number;
+  position: number;
+  category: string;
+  text: string;
+  repeats: number;
+  sample_audio: string | null;
+}
+
+export interface TaskDetail extends TaskSummary {
+  items: TaskItem[];
+}
+
+export interface TaskWriteBody {
+  title: string;
+  items: { category: string; text: string; repeats: number }[];
+}
+
+function sharedFilterQuery(filters: ExportFilters) {
+  return {
     category: filters.category,
     speaker_id: filters.speaker_id,
+    task_id: filters.task_id,
     originals_only: filters.originals_only,
     date_from: filters.date_from,
     date_to: filters.date_to
-  });
+  };
+}
+
+/** The browser fetches this URL itself, so a large archive streams to disk instead of buffering. */
+export function exportZipUrl(filters: ExportFilters = {}, ticket: string): string {
+  return `${API_BASE}/export/recordings.zip${toQuery({
+    ...sharedFilterQuery(filters),
+    include_csv: filters.include_csv,
+    ticket
+  })}`;
+}
+
+export function triggerUrlDownload(url: string) {
+  // An anchor click is a same-origin navigation, so the SvelteKit router fetches the route and logs
+  // a 404 before the download begins. Navigating for real keeps the router out of it.
+  window.location.assign(url);
 }
 
 function toQuery(params: Record<string, string | number | boolean | undefined>): string {
@@ -175,10 +248,7 @@ export const adminApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ password })
     });
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(text || res.statusText);
-    }
+    if (!res.ok) throw await failure(res);
     return res.json();
   },
 
@@ -210,29 +280,38 @@ export const adminApi = {
       body: JSON.stringify({ content })
     }),
 
+  getTasks: () => request<{ items: TaskSummary[] }>('/tasks'),
+
+  getTask: (id: number) => request<TaskDetail>(`/tasks/${id}`),
+
+  createTask: (body: TaskWriteBody) =>
+    request<TaskDetail>('/tasks', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+
+  updateTask: (id: number, body: TaskWriteBody) =>
+    request<TaskDetail>(`/tasks/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
+
+  publishTask: (id: number) =>
+    request<TaskDetail>(`/tasks/${id}/publish`, { method: 'POST' }),
+
   getExportCount: (filters: ExportFilters = {}) =>
-    request<ExportCountResponse>(`/export/count${exportCountQuery(filters)}`),
+    request<ExportCountResponse>(`/export/count${toQuery(sharedFilterQuery(filters))}`),
+
+  createExportTicket: () =>
+    request<ExportTicketResponse>('/export/ticket', { method: 'POST' }),
 
   downloadCsv: (filters: ExportFilters = {}) =>
     requestBlob(
       `/export/recording-info.csv${toQuery({
-        category: filters.category,
-        speaker_id: filters.speaker_id,
-        is_original: filters.is_original,
-        date_from: filters.date_from,
-        date_to: filters.date_to
-      })}`
-    ),
-
-  downloadZip: (filters: ExportFilters = {}) =>
-    requestBlob(
-      `/export/recordings.zip${toQuery({
-        category: filters.category,
-        speaker_id: filters.speaker_id,
-        originals_only: filters.originals_only,
-        date_from: filters.date_from,
-        date_to: filters.date_to,
-        include_csv: filters.include_csv
+        ...sharedFilterQuery(filters),
+        is_original: filters.is_original
       })}`
     )
 };

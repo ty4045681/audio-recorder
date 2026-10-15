@@ -1,26 +1,18 @@
 <script lang="ts">
-  import { AudioRecorderWrapper, type CategoryConfig, type RecorderState } from '$lib/recorder/lingua';
+  import { AudioRecorderWrapper, type RecorderState } from '$lib/recorder/lingua';
   import { Button } from '$lib/components/ui/button/index.js';
+  import { t } from '$lib/i18n';
 
   import type { Snippet } from 'svelte';
 
   interface Props {
     disabled?: boolean;
     sticky?: boolean;
-    category?: string | null;
-    categories?: Record<string, CategoryConfig>;
     onblob?: (blob: Blob | null) => void;
     actions?: Snippet;
   }
 
-  let {
-    disabled = false,
-    sticky = false,
-    category = null,
-    categories = {},
-    onblob,
-    actions
-  }: Props = $props();
+  let { disabled = false, sticky = false, onblob, actions }: Props = $props();
 
   let recorderState: RecorderState = $state('idle');
   let volume = $state(0);
@@ -29,13 +21,9 @@
   const recorder = new AudioRecorderWrapper();
 
   const statusLabel = $derived.by(() => {
-    if (recorderState === 'recording') return '录音中';
-    if (recorderState === 'stopped') return '已停止';
-    return '待录音';
-  });
-
-  $effect(() => {
-    recorder.configureForCategory(category, categories);
+    if (recorderState === 'recording') return $t('record.recorder.recording');
+    if (recorderState === 'stopped') return $t('record.recorder.stopped');
+    return $t('record.recorder.idle');
   });
 
   export function reset() {
@@ -52,7 +40,7 @@
       recorderState = 'recording';
       await recorder.start((v) => (volume = v));
     } catch (e) {
-      error = e instanceof Error ? e.message : '无法启动麦克风，请检查权限或 HTTPS';
+      error = e instanceof Error ? e.message : $t('record.recorder.mic_error');
       recorderState = 'idle';
     }
   }
@@ -101,21 +89,23 @@
           {disabled}
           onclick={startRecording}
         >
-          开始录音
+          {$t('record.recorder.start')}
         </button>
       {:else}
         <button type="button" class="btn-secondary flex-1 lg:flex-none" onclick={stopRecording}>
-          停止
+          {$t('record.recorder.stop')}
         </button>
       {/if}
       {#if recorderState === 'stopped'}
-        <Button variant="outline" class="rounded-xl border-studio-border" onclick={reset}>重录</Button>
+        <Button variant="outline" class="rounded-xl border-studio-border" onclick={reset}>
+          {$t('record.recorder.redo')}
+        </Button>
       {/if}
     </div>
 
     {#if previewUrl}
       <div class="mt-5 border-t border-studio-border/60 pt-5">
-        <p class="section-label mb-2">Preview</p>
+        <p class="section-label mb-2">{$t('record.recorder.preview')}</p>
         <audio class="w-full accent-studio-accent" controls src={previewUrl}></audio>
       </div>
     {/if}

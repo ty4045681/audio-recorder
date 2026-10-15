@@ -3,6 +3,7 @@
 	import { toast } from 'svelte-sonner';
 	import { setAdminToken } from '$lib/stores/auth';
 	import { adminApi } from '$lib/api/admin';
+	import { t } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import * as Card from '$lib/components/ui/card/index.js';
@@ -16,27 +17,29 @@
 		try {
 			const data = await adminApi.login(password);
 			setAdminToken(data.access_token);
-			toast.success('登录成功');
+			toast.success($t('admin.login.success'));
 			await goto('/admin');
 		} catch {
-			toast.error('密码错误');
+			toast.error($t('admin.login.invalid'));
 		} finally {
 			loading = false;
 		}
 	}
 </script>
 
+<svelte:head><title>{$t('admin.login.title')}</title></svelte:head>
+
 <div class="flex min-h-screen items-center justify-center bg-muted/40 p-4">
 	<Card.Card class="w-full max-w-sm">
 		<Card.CardHeader>
-			<Card.CardTitle>管理端登录</Card.CardTitle>
-			<Card.CardDescription>输入管理员密码以访问 Dashboard</Card.CardDescription>
+			<Card.CardTitle>{$t('admin.login.title')}</Card.CardTitle>
+			<Card.CardDescription>{$t('admin.login.description')}</Card.CardDescription>
 		</Card.CardHeader>
 		<Card.CardContent>
 			<form class="space-y-4" onsubmit={submit}>
-        <Input type="password" bind:value={password} placeholder="密码" />
+				<Input type="password" bind:value={password} placeholder={$t('admin.login.password')} />
 				<Button type="submit" class="w-full" disabled={loading || !password}>
-					{loading ? '登录中…' : '登录'}
+					{loading ? $t('admin.login.submitting') : $t('admin.login.submit')}
 				</Button>
 			</form>
 		</Card.CardContent>

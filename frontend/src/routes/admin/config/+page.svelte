@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { adminApi } from '$lib/api/admin';
+	import { t } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 
@@ -16,7 +17,7 @@
 			content = res.content;
 			path = res.path;
 		} catch (e) {
-			toast.error(String(e));
+			toast.error(e instanceof Error ? e.message : $t('admin.common.load_failed'));
 		} finally {
 			loading = false;
 		}
@@ -27,21 +28,23 @@
 		try {
 			const res = await adminApi.putConfigRaw(content);
 			content = res.content;
-			toast.success('配置已保存（自动备份到 config/backups/）');
+			toast.success($t('admin.config.saved'));
 		} catch (e) {
-			toast.error(String(e));
+			toast.error(e instanceof Error ? e.message : $t('admin.common.save_failed'));
 		} finally {
 			saving = false;
 		}
 	}
 </script>
 
-<svelte:head><title>配置编辑</title></svelte:head>
+<svelte:head><title>{$t('admin.config.title')}</title></svelte:head>
 
 <div class="space-y-4">
 	<div class="flex items-center justify-between">
-		<h1 class="text-2xl font-semibold">配置编辑</h1>
-		<Button onclick={save} disabled={saving || loading}>{saving ? '保存中…' : '保存'}</Button>
+		<h1 class="text-2xl font-semibold">{$t('admin.config.title')}</h1>
+		<Button onclick={save} disabled={saving || loading}>
+			{saving ? $t('admin.config.saving') : $t('admin.config.save')}
+		</Button>
 	</div>
 
 	<Card.Card>
@@ -50,7 +53,7 @@
 		</Card.CardHeader>
 		<Card.CardContent>
 			{#if loading}
-				<p class="text-muted-foreground text-sm">加载中…</p>
+				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}
 				<textarea
 					bind:value={content}
