@@ -3,7 +3,10 @@
 	import { LIBROSA_DIMENSIONS } from '$lib/augmentation/fields';
 	import { t, type MessageKey } from '$lib/i18n';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
+	import Plus from '@lucide/svelte/icons/plus';
+	import X from '@lucide/svelte/icons/x';
 	import AudioAugEditor from '$lib/components/AudioAugEditor.svelte';
 
 	let {
@@ -86,30 +89,41 @@
 </script>
 
 {#snippet numberList(values: number[], label: MessageKey, idPrefix: string, fallback: number)}
-	<div class="grid gap-1">
+	<div class="grid content-start gap-1">
 		<span class="text-muted-foreground text-xs font-medium">{$t(label)}</span>
-		<div class="flex flex-wrap items-center gap-2" id={idPrefix}>
+		<div class="flex flex-wrap items-center gap-1.5" id={idPrefix}>
 			{#each values as value, index}
-				<span class="flex items-center gap-1">
+				<span
+					class="bg-background focus-within:ring-ring inline-flex h-7 items-center gap-0.5 rounded-full border ps-2 pe-0.5 focus-within:ring-1"
+				>
 					<Input
-						class="h-9 w-20"
+						class="h-6 w-14 border-0 bg-transparent px-0 py-0 text-center text-sm tabular-nums focus-visible:ring-0 [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 						type="number"
+						dir="ltr"
 						id={idPrefix + '-' + index}
 						value={String(value)}
 						oninput={(event) => writeListValue(values, index, event.currentTarget.value)}
 					/>
 					<Button
-						variant="outline"
+						variant="ghost"
 						size="sm"
-						class="h-9 px-2"
+						class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive h-6 w-6 rounded-full p-0"
+						id={'cfg-remove-value-' + idPrefix + '-' + index}
 						aria-label={$t('admin.tasks.cfg.remove_value', { value })}
 						onclick={() => values.splice(index, 1)}
 					>
-						×
+						<X />
 					</Button>
 				</span>
 			{/each}
-			<Button variant="outline" size="sm" class="h-9" onclick={() => values.push(fallback)}>
+			<Button
+				variant="ghost"
+				size="sm"
+				class="text-muted-foreground h-7 px-2.5"
+				id={'cfg-add-value-' + idPrefix}
+				onclick={() => values.push(fallback)}
+			>
+				<Plus />
 				{$t('admin.tasks.cfg.add_value')}
 			</Button>
 		</div>
@@ -151,10 +165,10 @@
 				)}
 			{/each}
 		</div>
-		<label class="flex items-center gap-2 text-sm">
-			<input type="checkbox" class="h-4 w-4" bind:checked={config.clip_after_volume} />
-			{$t('admin.tasks.cfg.clip_after_volume')}
-		</label>
+		<Checkbox
+			bind:checked={config.clip_after_volume}
+			label={$t('admin.tasks.cfg.clip_after_volume')}
+		/>
 	</fieldset>
 
 	<fieldset class="grid gap-3" id="cfg-categories">
@@ -192,10 +206,11 @@
 							oninput={(event) => writeDuration(block, 'duration_max', event.currentTarget.value)}
 						/>
 					</label>
-					<label class="flex items-end gap-2 pb-2 text-sm">
-						<input type="checkbox" class="h-4 w-4" bind:checked={block.augment} />
-						{$t('admin.tasks.cfg.augment')}
-					</label>
+					<Checkbox
+						class="items-end pb-2"
+						bind:checked={block.augment}
+						label={$t('admin.tasks.cfg.augment')}
+					/>
 				</div>
 
 				<div class="mt-3 grid gap-1">
@@ -204,16 +219,12 @@
 					</span>
 					<div class="flex flex-wrap gap-3">
 						{#each LIBROSA_DIMENSIONS as dimension (dimension)}
-							<label class="flex items-center gap-1.5 text-sm">
-								<input
-									type="checkbox"
-									class="h-4 w-4"
-									checked={block.librosa.includes(dimension)}
-									onchange={(event) =>
-										toggleDimension(block, dimension, event.currentTarget.checked)}
-								/>
-								{$t(('admin.tasks.cfg.dim.' + dimension) as MessageKey)}
-							</label>
+							<Checkbox
+								class="gap-1.5"
+								checked={block.librosa.includes(dimension)}
+								onCheckedChange={(on) => toggleDimension(block, dimension, on)}
+								label={$t(('admin.tasks.cfg.dim.' + dimension) as MessageKey)}
+							/>
 						{/each}
 					</div>
 				</div>

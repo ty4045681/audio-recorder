@@ -7,6 +7,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Select } from '$lib/components/ui/select/index.js';
+	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
 	import {
 		Table,
@@ -106,10 +107,7 @@
 			<Input bind:value={wakeWord} placeholder={$t('admin.recordings.wake_word')} />
 			<Input bind:value={dateFrom} type="date" />
 			<Input bind:value={dateTo} type="date" />
-			<label class="flex items-center gap-2 text-sm">
-				<input type="checkbox" bind:checked={originalsOnly} />
-				{$t('admin.recordings.originals_only')}
-			</label>
+			<Checkbox bind:checked={originalsOnly} label={$t('admin.recordings.originals_only')} />
 			<Button onclick={() => { offset = 0; load(); }}>{$t('admin.recordings.filter')}</Button>
 		</Card.CardContent>
 	</Card.Card>

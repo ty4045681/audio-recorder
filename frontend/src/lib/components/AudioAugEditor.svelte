@@ -14,6 +14,9 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Select } from '$lib/components/ui/select/index.js';
+	import Plus from '@lucide/svelte/icons/plus';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import X from '@lucide/svelte/icons/x';
 
 	let {
 		methods = $bindable(),
@@ -71,8 +74,7 @@
 			<Select
 				value={String(set[field.key] ?? '')}
 				items={(field.options ?? []).map((option) => ({ value: option, label: option }))}
-				onchange={(event) =>
-					writeField(set, field, (event.currentTarget as HTMLSelectElement | null)?.value ?? '')}
+				onchange={(next) => writeField(set, field, next)}
 			/>
 		{:else}
 			<Input
@@ -115,13 +117,13 @@
 							</span>
 							<Button
 								id={'cfg-remove-set-' + categoryId + '-' + schema.method + '-' + index}
-								variant="outline"
+								variant="ghost"
 								size="sm"
-								class="h-7 px-2"
+								class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive h-6 w-6 rounded-full p-0"
 								aria-label={$t('admin.tasks.cfg.remove_set')}
 								onclick={() => removeSet(schema.method, index)}
 							>
-								×
+								<X />
 							</Button>
 						</div>
 
@@ -147,21 +149,25 @@
 				{/each}
 			</div>
 
-			<div class="mt-3 flex flex-wrap gap-2">
+			<div class="mt-3 flex flex-wrap gap-1.5">
 				<Button
 					id={'cfg-add-set-' + categoryId + '-' + schema.method}
 					size="sm"
-					variant="outline"
+					variant="ghost"
+					class="text-muted-foreground h-7 px-2.5"
 					onclick={() => addSet(schema.method)}
 				>
+					<Plus />
 					{$t('admin.tasks.cfg.add_set')}
 				</Button>
 				<Button
 					id={'cfg-remove-method-' + categoryId + '-' + schema.method}
 					size="sm"
-					variant="outline"
+					variant="ghost"
+					class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive h-7 px-2.5"
 					onclick={() => delete methods[schema.method]}
 				>
+					<Trash2 />
 					{$t('admin.tasks.cfg.remove_method')}
 				</Button>
 			</div>
