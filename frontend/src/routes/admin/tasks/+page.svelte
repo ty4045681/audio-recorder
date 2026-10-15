@@ -4,11 +4,15 @@
 	import {
 		AdminApiError,
 		adminApi,
+		type CategoryConfig,
+		type TaskConfig,
 		type TaskDetail,
 		type TaskStatus,
 		type TaskSummary,
 		type TaskWriteBody
 	} from '$lib/api/admin';
+	import { adoptTaskConfig, defaultTaskConfig } from '$lib/augmentation/defaults';
+	import TaskConfigEditor from '$lib/components/TaskConfigEditor.svelte';
 	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -36,6 +40,7 @@
 
 	let rows = $state<Row[]>([newRow()]);
 	let title = $state('');
+	let config = $state<TaskConfig>(defaultTaskConfig());
 	let draftId = $state<number | null>(null);
 	let saving = $state(false);
 	let publishing = $state(false);
@@ -48,8 +53,19 @@
 		CATEGORY_IDS.map((id) => ({ value: id, label: $t(`category.${id}` as MessageKey) }))
 	);
 
+	// The write boundary rejects a config that names a category no row uses, and one that omits a
+	// category a row names, so the section shows exactly the categories the rows ask for.
+	const usedCategories = $derived(CATEGORY_IDS.filter((id) => rows.some((row) => row.category === id)));
+
 	const ERROR_KEYS: Record<string, MessageKey> = {
-		task_not_draft: 'admin.error.task_not_draft'
+		task_not_draft: 'admin.error.task_not_draft',
+		category_config_mismatch: 'admin.error.category_config_mismatch',
+		invalid_duration_range: 'admin.error.invalid_duration_range',
+		invalid_quality_thresholds: 'admin.error.invalid_quality_thresholds',
+		unknown_aug_method: 'admin.error.unknown_aug_method',
+		recipe_not_allowed: 'admin.error.recipe_not_allowed',
+		invalid_aug_params: 'admin.error.invalid_aug_params',
+		task_item_required: 'admin.error.task_item_required'
 	};
 
 	const STATUS_KEYS: Record<TaskStatus, MessageKey> = {
@@ -103,6 +119,16 @@
 		if (rows.some((row) => !row.category)) return 'admin.tasks.need_category';
 		if (rows.some((row) => !row.text.trim())) return 'admin.tasks.need_text';
 		if (rows.some((row) => !(Number(row.repeats) >= 1))) return 'admin.tasks.need_repeats';
+		for (const id of usedCategories) {
+			const block = config.categories[id];
+			if (!(block.duration_min > 0 && block.duration_max > block.duration_min)) {
+				return 'admin.tasks.need_duration';
+			}
+		}
+		const quality = config.quality;
+		if (!(quality.min_rms_dbfs < quality.min_peak_dbfs && quality.min_peak_dbfs < quality.max_peak_dbfs)) {
+			return 'admin.tasks.need_quality';
+		}
 		return null;
 	}
 
@@ -113,8 +139,16 @@
 				category: row.category,
 				text: row.text.trim(),
 				repeats: Math.max(1, Math.trunc(Number(row.repeats)))
-			}))
+			})),
+			config: writeConfig()
 		};
+	}
+
+	/** A save sends the whole configuration, projected onto the categories the rows name. */
+	function writeConfig(): TaskConfig {
+		const categories: Record<string, CategoryConfig> = {};
+		for (const id of usedCategories) categories[id] = config.categories[id];
+		return { ...config, categories };
 	}
 
 	async function persist(): Promise<TaskDetail | null> {
@@ -132,6 +166,7 @@
 		draftId = null;
 		nextUid = 0;
 		rows = [newRow()];
+		config = defaultTaskConfig();
 	}
 
 	async function saveDraft() {
@@ -170,6 +205,7 @@
 			const detail = await adminApi.getTask(task.id);
 			title = detail.title;
 			draftId = detail.id;
+			config = adoptTaskConfig(detail.config);
 			rows = detail.items
 				.slice()
 				.sort((a, b) => a.position - b.position)
@@ -255,12 +291,21 @@
 				{/each}
 			</div>
 
+			<TaskConfigEditor bind:config categories={usedCategories} />
+
 			<div class="flex flex-wrap gap-2">
-				<Button variant="outline" onclick={addRow}>{$t('admin.tasks.add_row')}</Button>
-				<Button onclick={saveDraft} disabled={saving || publishing}>
+				<Button id="task-add-row" variant="outline" onclick={addRow}>
+					{$t('admin.tasks.add_row')}
+				</Button>
+				<Button id="task-save-draft" onclick={saveDraft} disabled={saving || publishing}>
 					{saving ? $t('admin.tasks.saving') : $t('admin.tasks.save_draft')}
 				</Button>
-				<Button variant="secondary" onclick={publish} disabled={saving || publishing}>
+				<Button
+					id="task-publish"
+					variant="secondary"
+					onclick={publish}
+					disabled={saving || publishing}
+				>
 					{publishing ? $t('admin.tasks.publishing') : $t('admin.tasks.publish')}
 				</Button>
 			</div>

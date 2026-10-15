@@ -26,7 +26,6 @@ export interface Choice {
 
 export interface ConfigResponse {
   category_ids: string[];
-  quality_check: Record<string, number>;
   sample_rate: number;
   history_limit: number;
   gender_choices: Choice[];

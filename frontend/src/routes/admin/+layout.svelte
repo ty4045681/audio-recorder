@@ -13,7 +13,7 @@
 		{ href: '/admin/recordings', key: 'admin.nav.recordings' },
 		{ href: '/admin/tasks', key: 'admin.nav.tasks' },
 		{ href: '/admin/export', key: 'admin.nav.export' },
-		{ href: '/admin/config', key: 'admin.nav.config' },
+		{ href: '/admin/config', key: 'admin.nav.settings' },
 		{ href: '/admin/qc', key: 'admin.nav.qc' }
 	];
 

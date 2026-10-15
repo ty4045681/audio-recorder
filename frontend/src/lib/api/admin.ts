@@ -197,13 +197,67 @@ export interface TaskItem {
   sample_audio: string | null;
 }
 
+export type LibrosaDimension = 'volume' | 'pitch' | 'speed';
+
+export type AudioAugMethod =
+  | 'volume_gain'
+  | 'speed_change'
+  | 'noise_mix'
+  | 'subband_eq'
+  | 'band_limit'
+  | 'narrowband'
+  | 'spectral_mask'
+  | 'amp_distortion'
+  | 'signal_mimic';
+
+/** A parameter value is authored as a number or an identifier the transform switches on. */
+export type AudioAugParamValue = number | string;
+
+/** One method reads one of these; a method may carry several, one per generated variant. */
+export type AudioAugParamSet = Record<string, AudioAugParamValue>;
+
+export interface CategoryConfig {
+  duration_min: number;
+  duration_max: number;
+  augment: boolean;
+  librosa: LibrosaDimension[];
+  audio_aug: Partial<Record<AudioAugMethod, AudioAugParamSet[]>>;
+}
+
+export interface QualityConfig {
+  min_peak_dbfs: number;
+  max_peak_dbfs: number;
+  min_rms_dbfs: number;
+  min_nonsilent_ratio: number;
+}
+
+/** The frozen configuration a task carries, snapshotted at publish time. */
+export interface TaskConfig {
+  volume_db: number[];
+  pitch_semitones: number[];
+  speed: number[];
+  clip_after_volume: boolean;
+  quality: QualityConfig;
+  categories: Record<string, CategoryConfig>;
+}
+
+/** Site wide, one row, not per task. */
+export interface SiteSettings {
+  sample_rate: number;
+  channels: number;
+  bit_depth: number;
+  history_limit: number;
+}
+
 export interface TaskDetail extends TaskSummary {
   items: TaskItem[];
+  config: TaskConfig;
 }
 
 export interface TaskWriteBody {
   title: string;
   items: { category: string; text: string; repeats: number }[];
+  config: TaskConfig;
 }
 
 function sharedFilterQuery(filters: ExportFilters) {
@@ -271,13 +325,13 @@ export const adminApi = {
     } = {}
   ) => request<Paginated<AdminRecordingItem>>(`/recordings${toQuery(params)}`),
 
-  getConfigRaw: () => request<{ content: string; path: string }>('/config/raw'),
+  getSettings: () => request<SiteSettings>('/settings'),
 
-  putConfigRaw: (content: string) =>
-    request<{ content: string; path: string }>('/config/raw', {
+  putSettings: (body: SiteSettings) =>
+    request<SiteSettings>('/settings', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ content })
+      body: JSON.stringify(body)
     }),
 
   getTasks: () => request<{ items: TaskSummary[] }>('/tasks'),
