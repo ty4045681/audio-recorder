@@ -5,13 +5,16 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import Engine, select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
+from app.augmentation.audio_aug import registry as aa_registry
+from app.augmentation.recipe import resolve_param_set
 from app.core import config as app_config
-from app.core.config import get_settings
+from app.core.config import load_config
 from app.db import repository as repo
 from app.db.models import RecordingTask, RecordingTaskItem, TASK_DRAFT, TASK_PUBLISHED
 from app.db.session import engine as default_engine
@@ -24,6 +27,13 @@ from app.schemas.api import (
     TaskItemIn,
     TaskItemOut,
     TaskSummary,
+)
+from app.schemas.config import (
+    CATEGORY_IDS,
+    CategoryConfig,
+    QualityConfig,
+    SiteSettingsPayload,
+    TaskConfig,
 )
 
 log = logging.getLogger(__name__)
@@ -58,10 +68,9 @@ def acquire_write_lock(
 
 
 def _specs(items: list[TaskItemIn]) -> list[repo.TaskItemSpec]:
-    known = get_settings()["categories"]
     specs: list[repo.TaskItemSpec] = []
     for item in items:
-        if item.category not in known:
+        if item.category not in CATEGORY_IDS:
             raise TaskError("unknown_category")
         text_value = item.text.strip()
         if not text_value:
@@ -75,6 +84,30 @@ def _specs(items: list[TaskItemIn]) -> list[repo.TaskItemSpec]:
             )
         )
     return specs
+
+
+def _check_config(config: TaskConfig, specs: list[repo.TaskItemSpec], sample_rate: int) -> None:
+    """Fails a draft that would freeze a config no take can be judged by."""
+    if set(config.categories) != {spec.category for spec in specs}:
+        raise TaskError("category_config_mismatch")
+
+    for cat in config.categories.values():
+        if not 0 < cat.duration_min < cat.duration_max:
+            raise TaskError("invalid_duration_range")
+        for method, param_sets in cat.audio_aug.items():
+            if method not in aa_registry.METHOD_REGISTRY:
+                raise TaskError("unknown_aug_method")
+            for params in param_sets:
+                if "recipe" in params or "overrides" in params:
+                    raise TaskError("recipe_not_allowed")
+                try:
+                    aa_registry.validate_params(method, params, sample_rate)
+                except ValueError:
+                    raise TaskError("invalid_aug_params") from None
+
+    quality = config.quality
+    if not quality.min_rms_dbfs < quality.min_peak_dbfs < quality.max_peak_dbfs:
+        raise TaskError("invalid_quality_thresholds")
 
 
 def _summary(db: Session, task: RecordingTask, items: list[RecordingTaskItem]) -> TaskSummary:
@@ -100,6 +133,7 @@ def _detail(db: Session, task: RecordingTask, items: list[RecordingTaskItem]) ->
     summary = _summary(db, task, items)
     return TaskDetail(
         **summary.model_dump(),
+        config=repo.task_config(task),
         items=[
             TaskItemOut(
                 id=item.id,
@@ -129,21 +163,27 @@ def get_task_detail(db: Session, task_id: int) -> TaskDetail:
     return to_detail(db, task)
 
 
-def create_task(db: Session, *, title: str, items: list[TaskItemIn]) -> TaskDetail:
+def create_task(
+    db: Session, *, title: str, items: list[TaskItemIn], config: TaskConfig
+) -> TaskDetail:
     specs = _specs(items)
-    task = repo.create_task(db, title=title.strip(), items=specs)
+    _check_config(config, specs, repo.get_site_settings(db).sample_rate)
+    task = repo.create_task(db, title=title.strip(), items=specs, config=config)
     db.commit()
     return to_detail(db, task)
 
 
-def update_task(db: Session, task_id: int, *, title: str, items: list[TaskItemIn]) -> TaskDetail:
+def update_task(
+    db: Session, task_id: int, *, title: str, items: list[TaskItemIn], config: TaskConfig
+) -> TaskDetail:
     task = repo.get_task(db, task_id)
     if task is None:
         raise TaskError("task_not_found")
     if task.status != TASK_DRAFT:
         raise TaskError("task_not_draft")
     specs = _specs(items)
-    repo.replace_task(db, task, title=title.strip(), items=specs)
+    _check_config(config, specs, repo.get_site_settings(db).sample_rate)
+    repo.replace_task(db, task, title=title.strip(), items=specs, config=config)
     db.commit()
     return to_detail(db, task)
 
@@ -314,23 +354,63 @@ def progress_response(db: Session, speaker_id: int) -> ProgressResponse:
     )
 
 
-def _yaml_specs() -> list[repo.TaskItemSpec]:
+def _yaml_specs(raw: dict[str, Any]) -> list[repo.TaskItemSpec]:
     specs: list[repo.TaskItemSpec] = []
-    for category, cfg in get_settings()["categories"].items():
+    for category, cfg in raw["categories"].items():
         repeats = int(cfg["repeats_per_speaker"])
-        for raw in cfg["items"]:
+        for raw_item in cfg["items"]:
             specs.append(
                 repo.TaskItemSpec(
                     category=category,
-                    text=str(raw["text"]),
+                    text=str(raw_item["text"]),
                     repeats=repeats,
-                    sample_audio=raw.get("sample_audio") or None,
+                    sample_audio=raw_item.get("sample_audio") or None,
                 )
             )
     return specs
 
 
+def yaml_task_config(raw: dict[str, Any]) -> TaskConfig:
+    """Transcribes the seed YAML; recipe files are inlined so the stored config stands alone."""
+    aug = raw["augmentations"]
+    audio_aug = aug.get("audio_aug") or {}
+    per_category = aug.get("per_category") or {}
+    audio_aug_per_category = audio_aug.get("per_category") or {}
+    enabled = set(aug["enabled_categories"])
+    return TaskConfig(
+        volume_db=[float(v) for v in aug["volume_db"]],
+        pitch_semitones=[int(p) for p in aug["pitch_semitones"]],
+        speed=[float(s) for s in aug["speed"]],
+        clip_after_volume=bool(aug["clip_after_volume"]),
+        quality=QualityConfig.model_validate(raw["quality_check"]),
+        categories={
+            name: CategoryConfig(
+                duration_min=float(block["duration_range"][0]),
+                duration_max=float(block["duration_range"][1]),
+                augment=name in enabled,
+                librosa=list(per_category.get(name, [])),
+                audio_aug={
+                    method: [resolve_param_set(params) for params in param_sets]
+                    for method, param_sets in (audio_aug_per_category.get(name) or {}).items()
+                },
+            )
+            for name, block in raw["categories"].items()
+        },
+    )
+
+
+def yaml_site_settings(raw: dict[str, Any]) -> SiteSettingsPayload:
+    output = raw["output"]
+    return SiteSettingsPayload(
+        sample_rate=int(output["sample_rate"]),
+        channels=int(output["channels"]),
+        bit_depth=int(output["bit_depth"]),
+        history_limit=int(raw["ui"]["history_limit"]),
+    )
+
+
 def seed_published_task(bind: Engine | None = None) -> int:
+    """Fills the first task and the settings row from the YAML once; a second run is inert."""
     db = Session(bind=bind if bind is not None else default_engine)
     try:
         try:
@@ -338,26 +418,36 @@ def seed_published_task(bind: Engine | None = None) -> int:
         except OperationalError:
             log.warning("[SEED] database is locked; another starter owns the seed")
             return 0
-        if repo.get_published_task(db) is not None:
-            db.rollback()
-            return 0
-        specs = _yaml_specs()
-        if not specs:
-            log.warning("[SEED] no categories configured; nothing published")
-            db.rollback()
-            return 0
-        task = repo.create_task(db, title=SEED_TITLE, items=specs)
-        task.status = TASK_PUBLISHED
-        task.published_at = datetime.utcnow()
-        db.flush()
-        backfilled = sum(
-            repo.backfill_task_item_id(db, item) for item in repo.task_items(db, task.id)
-        )
+        task = repo.get_published_task(db)
+        need_task = task is None
+        need_settings = repo.get_site_settings_row(db) is None
+        need_config = not need_task and not task.config
+        if need_task or need_settings or need_config:
+            raw = load_config()
+            if need_settings:
+                repo.create_site_settings(db, yaml_site_settings(raw))
+            if need_task:
+                specs = _yaml_specs(raw)
+                if not specs:
+                    log.warning("[SEED] no categories configured; nothing published")
+                    db.rollback()
+                    return 0
+                task = repo.create_task(
+                    db, title=SEED_TITLE, items=specs, config=yaml_task_config(raw)
+                )
+                task.status = TASK_PUBLISHED
+                task.published_at = datetime.utcnow()
+                db.flush()
+            elif need_config:
+                task.config = yaml_task_config(raw).model_dump(mode="json")
+                db.flush()
+        items = repo.task_items(db, task.id)
+        backfilled = sum(repo.backfill_task_item_id(db, item) for item in items)
         db.commit()
         log.info(
-            "[SEED] published task %s with %d items, backfilled %d recordings",
+            "[SEED] task %s holds %d items, backfilled %d recordings",
             task.id,
-            len(specs),
+            len(items),
             backfilled,
         )
         return backfilled

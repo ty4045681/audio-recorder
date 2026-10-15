@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
+from app.schemas.config import TaskConfig
+
 
 class CategoryProgress(BaseModel):
     done: int
@@ -74,7 +76,6 @@ class ChoiceOption(BaseModel):
 
 
 class ConfigResponse(BaseModel):
-    quality_check: dict
     sample_rate: int
     history_limit: int
     category_ids: list[str]
@@ -103,6 +104,7 @@ class TaskItemOut(BaseModel):
 class TaskWrite(BaseModel):
     title: str = Field(min_length=1)
     items: list[TaskItemIn] = Field(min_length=1)
+    config: TaskConfig
 
 
 class TaskSummary(BaseModel):
@@ -117,6 +119,7 @@ class TaskSummary(BaseModel):
 
 
 class TaskDetail(TaskSummary):
+    config: TaskConfig
     items: list[TaskItemOut]
 
 
@@ -197,12 +200,3 @@ class AdminRecordingsResponse(BaseModel):
     total: int
     offset: int
     limit: int
-
-
-class ConfigRawResponse(BaseModel):
-    content: str
-    path: str
-
-
-class ConfigRawUpdate(BaseModel):
-    content: str

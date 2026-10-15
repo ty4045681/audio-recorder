@@ -5,8 +5,7 @@ from __future__ import annotations
 import librosa
 import numpy as np
 
-from app.core.config import get_settings
-from app.services.quality import get_sample_rate
+from app.schemas.config import DEFAULT_SAMPLE_RATE
 
 
 def fmt_vol(v: float) -> str:
@@ -29,24 +28,27 @@ def aug_volume(y: np.ndarray, db: float, clip: bool = True) -> np.ndarray:
     return y2.astype(np.float32)
 
 
-def aug_pitch(y: np.ndarray, semitones: float) -> np.ndarray:
-    sr = get_sample_rate()
-    return librosa.effects.pitch_shift(y, sr=sr, n_steps=semitones).astype(np.float32)
+def aug_pitch(y: np.ndarray, semitones: float, sample_rate: int = DEFAULT_SAMPLE_RATE) -> np.ndarray:
+    return librosa.effects.pitch_shift(y, sr=sample_rate, n_steps=semitones).astype(np.float32)
 
 
 def aug_speed(y: np.ndarray, rate: float) -> np.ndarray:
     return librosa.effects.time_stretch(y, rate=rate).astype(np.float32)
 
 
-def apply_transforms(y: np.ndarray, transforms: list[tuple[str, float]]) -> np.ndarray:
-    settings = get_settings()
-    aug_cfg = settings["augmentations"]
+def apply_transforms(
+    y: np.ndarray,
+    transforms: list[tuple[str, float]],
+    *,
+    clip_after_volume: bool = True,
+    sample_rate: int = DEFAULT_SAMPLE_RATE,
+) -> np.ndarray:
     out = y
     for name, value in transforms:
         if name == "speed":
             out = aug_speed(out, value)
         elif name == "pitch":
-            out = aug_pitch(out, value)
+            out = aug_pitch(out, value, sample_rate)
         elif name == "volume":
-            out = aug_volume(out, value, clip=aug_cfg.get("clip_after_volume", True))
+            out = aug_volume(out, value, clip=clip_after_volume)
     return out

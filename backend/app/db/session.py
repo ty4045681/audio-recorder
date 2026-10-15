@@ -29,20 +29,28 @@ def _set_sqlite_pragma(dbapi_conn, _connection_record):
 
 SessionLocal = sessionmaker(bind=engine, autocommit=False, autoflush=False)
 
-_RECORDINGS_TASK_ITEM_COLUMN = "task_item_id"
 _RECORDINGS_TASK_ITEM_INDEX = "ix_recordings_task_item_id"
+
+_ADDED_COLUMNS = (
+    ("recordings", "task_item_id", "INTEGER REFERENCES recording_task_items(id)"),
+    ("recording_tasks", "config", "JSON NOT NULL DEFAULT '{}'"),
+    ("recording_tasks", "config_version", "INTEGER NOT NULL DEFAULT 1"),
+)
+
+
+def _add_column(conn, table: str, column: str, ddl: str) -> None:
+    columns = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+    if not columns or column in columns:
+        return
+    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
 
 
 def migrate_schema(bind: Engine | None = None) -> None:
     """Add columns and indexes create_all cannot, so an existing database keeps working."""
     target = bind if bind is not None else engine
     with target.begin() as conn:
-        columns = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(recordings)")}
-        if _RECORDINGS_TASK_ITEM_COLUMN not in columns:
-            conn.exec_driver_sql(
-                "ALTER TABLE recordings ADD COLUMN task_item_id INTEGER"
-                " REFERENCES recording_task_items(id)"
-            )
+        for table, column, ddl in _ADDED_COLUMNS:
+            _add_column(conn, table, column, ddl)
         conn.exec_driver_sql(
             f"CREATE INDEX IF NOT EXISTS {_RECORDINGS_TASK_ITEM_INDEX}"
             " ON recordings (task_item_id)"

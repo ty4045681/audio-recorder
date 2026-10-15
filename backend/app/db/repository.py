@@ -9,15 +9,26 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.db.models import (
+    SITE_SETTINGS_ID,
     TASK_ARCHIVED,
     TASK_PUBLISHED,
     Recording,
     RecordingTask,
     RecordingTaskItem,
     Session as RecordSession,
+    SiteSettings,
     Speaker,
+)
+from app.schemas.config import (
+    CATEGORY_IDS,
+    DEFAULT_BIT_DEPTH,
+    DEFAULT_CHANNELS,
+    DEFAULT_HISTORY_LIMIT,
+    DEFAULT_SAMPLE_RATE,
+    QualityConfig,
+    SiteSettingsPayload,
+    TaskConfig,
 )
 
 
@@ -141,6 +152,60 @@ def get_published_task(db: Session) -> RecordingTask | None:
     ).first()
 
 
+def task_config(task: RecordingTask) -> TaskConfig:
+    """A migrated row holds {} until the seed transcribes the YAML over it."""
+    return TaskConfig.model_validate(task.config or {})
+
+
+def task_item_config(db: Session, task_item_id: int) -> TaskConfig | None:
+    task = db.scalars(
+        select(RecordingTask)
+        .join(RecordingTaskItem, RecordingTaskItem.task_id == RecordingTask.id)
+        .where(RecordingTaskItem.id == task_item_id)
+    ).first()
+    return None if task is None else task_config(task)
+
+
+def published_task_config(db: Session) -> TaskConfig | None:
+    task = get_published_task(db)
+    return None if task is None else task_config(task)
+
+
+def get_site_settings_row(db: Session) -> SiteSettings | None:
+    return db.get(SiteSettings, SITE_SETTINGS_ID)
+
+
+def get_site_settings(db: Session) -> SiteSettings:
+    """Defaults when the seed has not run yet, so a read never fails on a missing row."""
+    row = get_site_settings_row(db)
+    if row is not None:
+        return row
+    return SiteSettings(
+        id=SITE_SETTINGS_ID,
+        sample_rate=DEFAULT_SAMPLE_RATE,
+        channels=DEFAULT_CHANNELS,
+        bit_depth=DEFAULT_BIT_DEPTH,
+        history_limit=DEFAULT_HISTORY_LIMIT,
+    )
+
+
+def create_site_settings(db: Session, values: SiteSettingsPayload) -> SiteSettings:
+    row = SiteSettings(id=SITE_SETTINGS_ID, **values.model_dump())
+    db.add(row)
+    db.flush()
+    return row
+
+
+def save_site_settings(db: Session, values: SiteSettingsPayload) -> SiteSettings:
+    row = get_site_settings_row(db)
+    if row is None:
+        return create_site_settings(db, values)
+    for field, value in values.model_dump().items():
+        setattr(row, field, value)
+    db.flush()
+    return row
+
+
 def task_items(db: Session, task_id: int) -> list[RecordingTaskItem]:
     return list(
         db.scalars(
@@ -151,8 +216,14 @@ def task_items(db: Session, task_id: int) -> list[RecordingTaskItem]:
     )
 
 
-def create_task(db: Session, *, title: str, items: Sequence[TaskItemSpec]) -> RecordingTask:
-    task = RecordingTask(title=title)
+def create_task(
+    db: Session,
+    *,
+    title: str,
+    items: Sequence[TaskItemSpec],
+    config: TaskConfig,
+) -> RecordingTask:
+    task = RecordingTask(title=title, config=config.model_dump(mode="json"))
     db.add(task)
     db.flush()
     _write_items(db, task.id, items)
@@ -160,9 +231,15 @@ def create_task(db: Session, *, title: str, items: Sequence[TaskItemSpec]) -> Re
 
 
 def replace_task(
-    db: Session, task: RecordingTask, *, title: str, items: Sequence[TaskItemSpec]
+    db: Session,
+    task: RecordingTask,
+    *,
+    title: str,
+    items: Sequence[TaskItemSpec],
+    config: TaskConfig,
 ) -> RecordingTask:
     task.title = title
+    task.config = config.model_dump(mode="json")
     db.flush()
     for item in task_items(db, task.id):
         db.delete(item)
@@ -277,8 +354,7 @@ def insert_recording(
 
 
 def get_history(db: Session, speaker_id: int, limit: int | None = None) -> list[Recording]:
-    settings = get_settings()
-    lim = limit if limit is not None else settings["history_limit"]
+    lim = limit if limit is not None else get_site_settings(db).history_limit
     return list(
         db.scalars(
             select(Recording)
@@ -385,12 +461,20 @@ def _histogram(values: list[float], edges: list[float]) -> list[dict[str, float 
     ]
 
 
-def get_stats_overview(db: Session) -> dict:
-    settings = get_settings()
-    categories_cfg = settings["categories"]
+def _published_category_targets(db: Session) -> dict[str, int]:
+    """Repeats the published task asks per category; the YAML used to hold this."""
+    task = get_published_task(db)
+    if task is None:
+        return {}
+    targets: dict[str, int] = {}
+    for item in task_items(db, task.id):
+        targets[item.category] = targets.get(item.category, 0) + item.repeats
+    return targets
 
+
+def get_stats_overview(db: Session) -> dict:
     category_counts: dict[str, int] = {}
-    for cat in categories_cfg:
+    for cat in CATEGORY_IDS:
         cnt = db.scalar(
             select(func.count())
             .select_from(Recording)
@@ -423,10 +507,9 @@ def get_stats_overview(db: Session) -> dict:
     )
 
     completion: dict[str, dict[str, int | float]] = {}
-    for cat_name, cat in categories_cfg.items():
-        n_items = len(cat["items"])
-        repeats = int(cat["repeats_per_speaker"])
-        target_per_speaker = n_items * repeats
+    targets = _published_category_targets(db)
+    for cat_name in CATEGORY_IDS:
+        target_per_speaker = targets.get(cat_name, 0)
         target = target_per_speaker * speaker_count if speaker_count else target_per_speaker
         done = category_counts.get(cat_name, 0)
         completion[cat_name] = {
@@ -493,19 +576,20 @@ def get_qc_summary(db: Session) -> dict:
     peak_hist = _histogram(peaks, [-60, -40, -30, -20, -15, -10, -6, -3, 0])
     rms_hist = _histogram(rms_values, [-60, -45, -35, -30, -25, -20, -15, -10, -6])
 
-    settings = get_settings()
-    qc_cfg = settings["quality_check"]
-    categories_cfg = settings["categories"]
+    config = published_task_config(db)
+    quality = config.quality if config is not None else QualityConfig()
+    categories_cfg = config.categories if config is not None else {}
 
     boundary: list[dict] = []
     for rec in originals:
-        cat_cfg = categories_cfg.get(rec.category, {})
-        dur_range = cat_cfg.get("duration_range", [0, 999])
-        lo, hi = float(dur_range[0]), float(dur_range[1])
+        cat_cfg = categories_cfg.get(rec.category)
         margin = 0.15
-        near_duration = rec.duration < lo + margin or rec.duration > hi - margin
-        near_peak = abs(rec.peak_dbfs - float(qc_cfg.get("peak_dbfs_max", -3))) < 3
-        near_rms = abs(rec.rms_dbfs - float(qc_cfg.get("rms_dbfs_min", -30))) < 5
+        near_duration = cat_cfg is not None and (
+            rec.duration < cat_cfg.duration_min + margin
+            or rec.duration > cat_cfg.duration_max - margin
+        )
+        near_peak = abs(rec.peak_dbfs - quality.max_peak_dbfs) < 3
+        near_rms = abs(rec.rms_dbfs - quality.min_rms_dbfs) < 5
         if near_duration or near_peak or near_rms:
             boundary.append(
                 {
@@ -525,10 +609,9 @@ def get_qc_summary(db: Session) -> dict:
         "duration_histogram": duration_hist,
         "peak_histogram": peak_hist,
         "rms_histogram": rms_hist,
-        "quality_check": qc_cfg,
+        "quality_check": quality.model_dump(),
         "category_duration_ranges": {
-            cat: cfg.get("duration_range", [])
-            for cat, cfg in categories_cfg.items()
+            cat: [cfg.duration_min, cfg.duration_max] for cat, cfg in categories_cfg.items()
         },
         "boundary_samples": boundary[:100],
         "total_originals": len(originals),

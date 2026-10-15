@@ -12,8 +12,7 @@ import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.orm import Session
 
 from app.core.config import CONFIG_PATH
 from app.core.settings import get_app_settings
@@ -23,11 +22,11 @@ from app.db.models import (
     Recording,
     RecordingTask,
     RecordingTaskItem,
+    SiteSettings,
     Speaker,
     TASK_PUBLISHED,
 )
-from app.db.session import get_db, migrate_schema
-from app.main import app
+from app.db.session import migrate_schema
 from app.services import recording as recording_svc
 from app.services import tasks as tasks_svc
 
@@ -73,45 +72,6 @@ CREATE TABLE speakers (
 """
 
 
-@pytest.fixture
-def db():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    SessionFactory = sessionmaker(bind=engine)
-    session = SessionFactory()
-    yield session
-    session.close()
-
-
-@pytest.fixture
-def client(db):
-    def _override():
-        yield db
-
-    app.dependency_overrides[get_db] = _override
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def speaker(db):
-    sp = repo.create_speaker(
-        db,
-        name="Alice",
-        gender="female",
-        age="26~35",
-        env="办公室",
-        mic_dist="中 (15-25cm)",
-    )
-    db.commit()
-    return sp
-
-
 def _auth(client: TestClient) -> dict[str, str]:
     res = client.post(
         "/api/v1/admin/login", json={"password": get_app_settings().admin_password}
@@ -120,10 +80,14 @@ def _auth(client: TestClient) -> dict[str, str]:
     return {"Authorization": f"Bearer {res.json()['access_token']}"}
 
 
-def _publish(client: TestClient, headers: dict[str, str], title: str, items: list[dict]) -> dict:
-    res = client.post(
-        "/api/v1/admin/tasks", headers=headers, json={"title": title, "items": items}
-    )
+def _body(title: str, items: list[dict], config) -> dict:
+    return {"title": title, "items": items, "config": config.model_dump(mode="json")}
+
+
+def _publish(
+    client: TestClient, headers: dict[str, str], title: str, items: list[dict], config
+) -> dict:
+    res = client.post("/api/v1/admin/tasks", headers=headers, json=_body(title, items, config))
     assert res.status_code == 201, res.text
     task = res.json()
     res = client.post(f"/api/v1/admin/tasks/{task['id']}/publish", headers=headers)
@@ -163,6 +127,7 @@ def _submit(
     text: str,
     category: str = FREE,
     duration: float = TAKE_SECONDS,
+    audio: bytes | None = None,
 ):
     return client.post(
         f"/api/v1/sessions/{session_id}/recordings",
@@ -171,7 +136,7 @@ def _submit(
             "wake_word": text,
             "task_item_id": str(task_item_id),
         },
-        files={"audio": ("take.wav", _tone_wav(duration), "audio/wav")},
+        files={"audio": ("take.wav", audio or _tone_wav(duration), "audio/wav")},
     )
 
 
@@ -184,16 +149,17 @@ def _next(client: TestClient, session_id: int, after: int | None = None) -> dict
     return res.json()
 
 
-def test_draft_then_publish_shows_up_as_the_active_task(client):
+def test_draft_then_publish_shows_up_as_the_active_task(client, make_config):
     headers = _auth(client)
     assert client.get("/api/v1/task/active").status_code == 204
+    config = make_config("positive")
 
     res = client.post(
         "/api/v1/admin/tasks",
         headers=headers,
-        json={
-            "title": "Arabic set A",
-            "items": [
+        json=_body(
+            "Arabic set A",
+            [
                 {
                     "category": "positive",
                     "text": "مرحبا بالعالم",
@@ -201,7 +167,8 @@ def test_draft_then_publish_shows_up_as_the_active_task(client):
                     "sample_audio": "samples/eva.wav",
                 }
             ],
-        },
+            config,
+        ),
     )
     assert res.status_code == 201
     draft = res.json()
@@ -215,6 +182,7 @@ def test_draft_then_publish_shows_up_as_the_active_task(client):
         "item_count": 1,
         "total_repeats": 3,
         "completed_repeats": 0,
+        "config": config.model_dump(mode="json"),
         "items": [
             {
                 "id": item_id,
@@ -251,19 +219,21 @@ def test_draft_then_publish_shows_up_as_the_active_task(client):
     }
 
 
-def test_second_publish_archives_the_first_and_leaves_one_published(client, db):
+def test_second_publish_archives_the_first_and_leaves_one_published(client, db, make_config):
     headers = _auth(client)
     first = _publish(
         client,
         headers,
         "First",
         [{"category": "positive", "text": "Hey Eva", "repeats": 1}],
+        make_config("positive"),
     )
     second = _publish(
         client,
         headers,
         "Second",
         [{"category": "incomplete", "text": "Hey", "repeats": 2}],
+        make_config("incomplete"),
     )
 
     archived = client.get(f"/api/v1/admin/tasks/{first['id']}", headers=headers).json()
@@ -292,10 +262,14 @@ def test_second_publish_archives_the_first_and_leaves_one_published(client, db):
     db.rollback()
 
 
-def test_republish_and_mutation_of_a_published_task_are_rejected(client):
+def test_republish_and_mutation_of_a_published_task_are_rejected(client, make_config):
     headers = _auth(client)
     task = _publish(
-        client, headers, "Frozen", [{"category": "positive", "text": "Hey Eva", "repeats": 1}]
+        client,
+        headers,
+        "Frozen",
+        [{"category": "positive", "text": "Hey Eva", "repeats": 1}],
+        make_config("positive"),
     )
 
     assert client.post(f"/api/v1/admin/tasks/{task['id']}/publish", headers=headers).json() == {
@@ -307,7 +281,9 @@ def test_republish_and_mutation_of_a_published_task_are_rejected(client):
     put = client.put(
         f"/api/v1/admin/tasks/{task['id']}",
         headers=headers,
-        json={"title": "Edited", "items": [{"category": "positive", "text": "x", "repeats": 1}]},
+        json=_body(
+            "Edited", [{"category": "positive", "text": "x", "repeats": 1}], make_config("positive")
+        ),
     )
     assert put.status_code == 409
     assert put.json() == {"detail": "task_not_draft"}
@@ -323,18 +299,21 @@ def test_republish_and_mutation_of_a_published_task_are_rejected(client):
     draft = client.post(
         "/api/v1/admin/tasks",
         headers=headers,
-        json={"title": "D", "items": [{"category": "positive", "text": "a", "repeats": 1}]},
+        json=_body(
+            "D", [{"category": "positive", "text": "a", "repeats": 1}], make_config("positive")
+        ),
     ).json()
     edited = client.put(
         f"/api/v1/admin/tasks/{draft['id']}",
         headers=headers,
-        json={
-            "title": "D2",
-            "items": [
+        json=_body(
+            "D2",
+            [
                 {"category": "incomplete", "text": "Hey", "repeats": 4},
                 {"category": "incomplete", "text": "Eva", "repeats": 2},
             ],
-        },
+            make_config("incomplete"),
+        ),
     )
     assert edited.status_code == 200
     assert edited.json()["title"] == "D2"
@@ -346,13 +325,15 @@ def test_republish_and_mutation_of_a_published_task_are_rejected(client):
     unknown = client.post(
         "/api/v1/admin/tasks",
         headers=headers,
-        json={"title": "X", "items": [{"category": "brand_new", "text": "a", "repeats": 1}]},
+        json=_body(
+            "X", [{"category": "brand_new", "text": "a", "repeats": 1}], make_config("positive")
+        ),
     )
     assert unknown.status_code == 422
     assert unknown.json() == {"detail": "unknown_category"}
 
 
-def test_next_walks_items_in_position_order_for_exactly_their_repeats(client):
+def test_next_walks_items_in_position_order_for_exactly_their_repeats(client, make_config):
     headers = _auth(client)
     task = _publish(
         client,
@@ -362,6 +343,7 @@ def test_next_walks_items_in_position_order_for_exactly_their_repeats(client):
             {"category": FREE, "text": "Line one", "repeats": 2},
             {"category": FREE, "text": "Line two", "repeats": 1},
         ],
+        make_config(FREE),
     )
     first_id, second_id = (item["id"] for item in task["items"])
     session = _session(client)
@@ -418,7 +400,7 @@ def test_next_walks_items_in_position_order_for_exactly_their_repeats(client):
     assert clamped["completed_repeats"] == 3
 
 
-def test_next_after_skips_forward_and_wraps(client):
+def test_next_after_skips_forward_and_wraps(client, make_config):
     headers = _auth(client)
     task = _publish(
         client,
@@ -429,6 +411,7 @@ def test_next_after_skips_forward_and_wraps(client):
             {"category": FREE, "text": "Two", "repeats": 1},
             {"category": FREE, "text": "Three", "repeats": 1},
         ],
+        make_config(FREE),
     )
     one, two, three = (item["id"] for item in task["items"])
     session_id = _session(client)["session_id"]
@@ -440,11 +423,12 @@ def test_next_after_skips_forward_and_wraps(client):
     assert _next(client, session_id, after=999999)["task_item_id"] == one
 
 
-def test_an_unknown_authored_category_does_not_break_the_submit(client, db):
+def test_an_unknown_authored_category_does_not_break_the_submit(client, db, make_config):
     task = repo.create_task(
         db,
         title="Authored elsewhere",
         items=[repo.TaskItemSpec(category="brand_new", text="Say something", repeats=1)],
+        config=make_config("positive"),
     )
     task.status = TASK_PUBLISHED
     task.published_at = datetime.utcnow()
@@ -474,12 +458,12 @@ def test_an_unknown_authored_category_does_not_break_the_submit(client, db):
     assert finished["complete_reason"] == "task_complete"
 
 
-def test_a_draft_item_cannot_receive_a_take(client, db):
+def test_a_draft_item_cannot_receive_a_take(client, db, make_config):
     headers = _auth(client)
     draft = client.post(
         "/api/v1/admin/tasks",
         headers=headers,
-        json={"title": "Scratch", "items": [{"category": FREE, "text": "Line", "repeats": 1}]},
+        json=_body("Scratch", [{"category": FREE, "text": "Line", "repeats": 1}], make_config(FREE)),
     ).json()
     item_id = draft["items"][0]["id"]
     session_id = _session(client)["session_id"]
@@ -490,13 +474,14 @@ def test_a_draft_item_cannot_receive_a_take(client, db):
     assert repo.task_item_original_counts(db) == []
 
 
-def test_augmented_rows_inherit_the_task_item_id(client, db):
+def test_augmented_rows_inherit_the_task_item_id(client, db, make_config):
     headers = _auth(client)
     task = _publish(
         client,
         headers,
         "Augmented",
         [{"category": "near_negative", "text": "Hey Ava", "repeats": 1}],
+        make_config("near_negative"),
     )
     item_id = task["items"][0]["id"]
     session_id = _session(client)["session_id"]
@@ -515,15 +500,25 @@ def test_augmented_rows_inherit_the_task_item_id(client, db):
     assert sum(1 for row in rows if row.is_original) == 1
 
 
-def test_zip_and_count_honour_the_task_id_filter(client, db, speaker, tmp_path, monkeypatch):
+def test_zip_and_count_honour_the_task_id_filter(
+    client, db, speaker, tmp_path, monkeypatch, make_config
+):
     monkeypatch.setattr("app.core.config.PROJECT_ROOT", tmp_path)
     headers = _auth(client)
 
     first = _publish(
-        client, headers, "Zip A", [{"category": FREE, "text": "Line A", "repeats": 1}]
+        client,
+        headers,
+        "Zip A",
+        [{"category": FREE, "text": "Line A", "repeats": 1}],
+        make_config(FREE),
     )
     second = _publish(
-        client, headers, "Zip B", [{"category": FREE, "text": "Line B", "repeats": 1}]
+        client,
+        headers,
+        "Zip B",
+        [{"category": FREE, "text": "Line B", "repeats": 1}],
+        make_config(FREE),
     )
 
     for slug, item_id in (("a", first["items"][0]["id"]), ("b", second["items"][0]["id"])):
@@ -566,7 +561,9 @@ def test_zip_and_count_honour_the_task_id_filter(client, db, speaker, tmp_path, 
     ]
 
 
-def test_zip_arcname_cannot_nest_an_authored_slash(client, db, speaker, tmp_path, monkeypatch):
+def test_zip_arcname_cannot_nest_an_authored_slash(
+    client, db, speaker, tmp_path, monkeypatch, make_config
+):
     monkeypatch.setattr("app.core.config.PROJECT_ROOT", tmp_path)
     headers = _auth(client)
     task = _publish(
@@ -574,6 +571,7 @@ def test_zip_arcname_cannot_nest_an_authored_slash(client, db, speaker, tmp_path
         headers,
         "Slashes",
         [{"category": FREE, "text": "and/or maybe", "repeats": 1}],
+        make_config(FREE),
     )
 
     path = tmp_path / "data" / "record_data" / "c.wav"
@@ -650,6 +648,7 @@ def test_config_and_session_carry_no_translated_prose(client):
     assert "categories" not in body
     assert "category_labels" not in body
     assert "category_legend" not in body
+    assert "quality_check" not in body
     assert body["category_ids"] == ["positive", "near_negative", "incomplete", "free_speech"]
     assert body["sample_rate"] == 16000
     assert body["history_limit"] == 8
@@ -750,6 +749,14 @@ def test_migration_and_seed_converge_on_the_old_three_table_shape(tmp_path):
     assert columns()[-1] == "task_item_id"
     assert len(columns()) == 15
 
+    def task_columns() -> list[str]:
+        with engine.connect() as conn:
+            return [row[1] for row in conn.exec_driver_sql("PRAGMA table_info(recording_tasks)")]
+
+    assert task_columns()[-2:] == ["config", "config_version"]
+    migrate_schema(engine)
+    assert task_columns()[-2:] == ["config", "config_version"]
+
     with engine.connect() as conn:
         indexes = sorted(
             row[0]
@@ -766,6 +773,8 @@ def test_migration_and_seed_converge_on_the_old_three_table_shape(tmp_path):
         task = tasks[0]
         assert (task.title, task.status) == ("Default task", "published")
         assert task.published_at is not None
+        assert task.config_version == 1
+        assert task.config["volume_db"] == [6.0, -6.0, -12.0, 12.0]
 
         items = repo.task_items(db, task.id)
         cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))["categories"]
@@ -793,6 +802,7 @@ def test_migration_and_seed_converge_on_the_old_three_table_shape(tmp_path):
     with Session(engine) as db:
         assert db.scalar(select(func.count()).select_from(RecordingTask)) == 1
         assert db.scalar(select(func.count()).select_from(RecordingTaskItem)) == 10
+        assert db.scalar(select(func.count()).select_from(SiteSettings)) == 1
         assert (
             db.scalar(
                 select(func.count())
@@ -824,7 +834,7 @@ def test_seed_stands_down_when_another_starter_holds_the_write_lock(tmp_path):
         assert len(repo.task_items(db, tasks[0].id)) == 10
 
 
-def test_publish_reports_busy_when_a_writer_holds_the_lock(tmp_path):
+def test_publish_reports_busy_when_a_writer_holds_the_lock(tmp_path, make_config):
     engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}")
     Base.metadata.create_all(bind=engine)
     with Session(engine) as db:
@@ -832,6 +842,7 @@ def test_publish_reports_busy_when_a_writer_holds_the_lock(tmp_path):
             db,
             title="Contended",
             items=[repo.TaskItemSpec(category=FREE, text="Line", repeats=1)],
+            config=make_config(FREE),
         )
         db.commit()
         task_id = task.id
@@ -853,7 +864,7 @@ def test_publish_reports_busy_when_a_writer_holds_the_lock(tmp_path):
     assert (detail.status, detail.item_count) == ("published", 1)
 
 
-def test_next_returns_a_playable_sample_audio_url(client, tmp_path, monkeypatch):
+def test_next_returns_a_playable_sample_audio_url(client, tmp_path, monkeypatch, make_config):
     samples = tmp_path / "samples"
     samples.mkdir()
     (samples / "clip.wav").write_bytes(b"RIFFCLIP")
@@ -865,6 +876,7 @@ def test_next_returns_a_playable_sample_audio_url(client, tmp_path, monkeypatch)
         headers,
         "Sampled",
         [{"category": FREE, "text": "Line", "repeats": 1, "sample_audio": "samples/clip.wav"}],
+        make_config(FREE),
     )
     session_id = _session(client)["session_id"]
     chosen = _next(client, session_id)
@@ -876,6 +888,7 @@ def test_next_returns_a_playable_sample_audio_url(client, tmp_path, monkeypatch)
         headers,
         "Sampled again",
         [{"category": FREE, "text": "Other", "repeats": 1, "sample_audio": "samples/gone.wav"}],
+        make_config(FREE),
     )
     assert _next(client, session_id)["sample_audio_url"] is None
 
@@ -901,7 +914,7 @@ def test_seed_rolls_back_a_crash_and_converges_on_the_next_run(tmp_path, monkeyp
         assert db.scalar(select(func.count()).select_from(RecordingTaskItem)) == 10
 
 
-def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch):
+def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch, make_config):
     engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}")
     Base.metadata.create_all(bind=engine)
     with Session(engine) as db:
@@ -913,6 +926,13 @@ def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch):
             env="办公室",
             mic_dist="中 (15-25cm)",
         ).id
+        task = repo.create_task(
+            db,
+            title="Locked",
+            items=[repo.TaskItemSpec(category=FREE, text="Line one", repeats=1)],
+            config=make_config(FREE),
+        )
+        item_id = repo.task_items(db, task.id)[0].id
         db.commit()
 
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", tmp_path / "record_data")
@@ -921,7 +941,7 @@ def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch):
     blocked: list[bool] = []
     measure = recording_svc.qc.quality_check
 
-    def observing_quality_check(y, category):
+    def observing_quality_check(y, config, category, sample_rate=None):
         rival = engine.connect()
         try:
             rival.exec_driver_sql("BEGIN IMMEDIATE")
@@ -931,7 +951,7 @@ def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch):
             blocked.append(True)
         finally:
             rival.close()
-        return measure(y, category)
+        return measure(y, config, category, sample_rate)
 
     monkeypatch.setattr(recording_svc.qc, "quality_check", observing_quality_check)
     with Session(engine) as db:
@@ -941,6 +961,7 @@ def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch):
             audio_data=_tone_wav(),
             category=FREE,
             wake_word="Line one",
+            task_item_id=item_id,
         )
     assert result.success, result.code
     assert blocked == [True]

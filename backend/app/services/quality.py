@@ -2,29 +2,26 @@
 
 from __future__ import annotations
 
-import numpy as np
 import librosa
+import numpy as np
 
-from app.core.config import get_settings
 from app.schemas.api import QcIssue
+from app.schemas.config import DEFAULT_SAMPLE_RATE, TaskConfig
+
+DEFAULT_DURATION_RANGE = (0.5, 2.5)
 
 
-def get_sample_rate() -> int:
-    return get_settings()["sample_rate"]
-
-
-def measure(y: np.ndarray) -> dict[str, float]:
-    sr = get_sample_rate()
+def measure(y: np.ndarray, sample_rate: int = DEFAULT_SAMPLE_RATE) -> dict[str, float]:
     if len(y) == 0:
         return {"duration": 0.0, "peak_dbfs": -120.0, "rms_dbfs": -120.0, "nonsilent_ratio": 0.0}
-    duration = len(y) / sr
+    duration = len(y) / sample_rate
     peak = float(np.max(np.abs(y)))
     rms = float(np.sqrt(np.mean(y ** 2)))
     peak_dbfs = 20 * np.log10(peak + 1e-12)
     rms_dbfs = 20 * np.log10(rms + 1e-12)
 
-    frame_len = int(0.025 * sr)
-    hop_len = int(0.010 * sr)
+    frame_len = int(0.025 * sample_rate)
+    hop_len = int(0.010 * sample_rate)
     if len(y) < frame_len:
         nonsilent_ratio = 0.0
     else:
@@ -41,15 +38,22 @@ def measure(y: np.ndarray) -> dict[str, float]:
     }
 
 
-def quality_check(y: np.ndarray, category: str) -> tuple[bool, list[QcIssue], dict[str, float]]:
-    settings = get_settings()
-    categories = settings["categories"]
-    qc_cfg = settings["quality_check"]
-    stats = measure(y)
+def quality_check(
+    y: np.ndarray,
+    config: TaskConfig,
+    category: str,
+    sample_rate: int = DEFAULT_SAMPLE_RATE,
+) -> tuple[bool, list[QcIssue], dict[str, float]]:
+    """Judges one take against one task's frozen thresholds."""
+    settings = config.quality
+    stats = measure(y, sample_rate)
     errors: list[QcIssue] = []
 
-    cat_cfg = categories.get(category, {})
-    min_dur, max_dur = cat_cfg.get("duration_range", [0.5, 2.5])
+    cat_cfg = config.categories.get(category)
+    if cat_cfg is None:
+        min_dur, max_dur = DEFAULT_DURATION_RANGE
+    else:
+        min_dur, max_dur = cat_cfg.duration_min, cat_cfg.duration_max
 
     if stats["duration"] < min_dur:
         errors.append(
@@ -66,37 +70,37 @@ def quality_check(y: np.ndarray, category: str) -> tuple[bool, list[QcIssue], di
             )
         )
 
-    if stats["peak_dbfs"] > qc_cfg["max_peak_dbfs"]:
+    if stats["peak_dbfs"] > settings.max_peak_dbfs:
         errors.append(
             QcIssue(
                 code="qc.clipping",
-                params={"peak": stats["peak_dbfs"], "max": qc_cfg["max_peak_dbfs"]},
+                params={"peak": stats["peak_dbfs"], "max": settings.max_peak_dbfs},
             )
         )
 
-    if stats["peak_dbfs"] < qc_cfg["min_peak_dbfs"]:
+    if stats["peak_dbfs"] < settings.min_peak_dbfs:
         errors.append(
             QcIssue(
                 code="qc.peak_too_low",
-                params={"peak": stats["peak_dbfs"], "min": qc_cfg["min_peak_dbfs"]},
+                params={"peak": stats["peak_dbfs"], "min": settings.min_peak_dbfs},
             )
         )
 
-    if stats["rms_dbfs"] < qc_cfg["min_rms_dbfs"]:
+    if stats["rms_dbfs"] < settings.min_rms_dbfs:
         errors.append(
             QcIssue(
                 code="qc.rms_too_low",
-                params={"rms": stats["rms_dbfs"], "min": qc_cfg["min_rms_dbfs"]},
+                params={"rms": stats["rms_dbfs"], "min": settings.min_rms_dbfs},
             )
         )
 
-    if stats["nonsilent_ratio"] < qc_cfg["min_nonsilent_ratio"]:
+    if stats["nonsilent_ratio"] < settings.min_nonsilent_ratio:
         errors.append(
             QcIssue(
                 code="qc.too_much_silence",
                 params={
                     "ratio": stats["nonsilent_ratio"],
-                    "min": qc_cfg["min_nonsilent_ratio"],
+                    "min": settings.min_nonsilent_ratio,
                 },
             )
         )

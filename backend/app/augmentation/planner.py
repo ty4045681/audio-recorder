@@ -8,8 +8,7 @@ from typing import Any, Literal
 from app.augmentation.audio_aug.params import params_id, serialize_params
 from app.augmentation.audio_aug.registry import METHOD_REGISTRY
 from app.augmentation.librosa import fmt_pitch, fmt_speed, fmt_vol
-from app.augmentation.recipe import resolve_param_set
-from app.core.config import get_settings
+from app.schemas.config import TaskConfig
 
 
 @dataclass(frozen=True)
@@ -23,20 +22,14 @@ class AugTask:
     params: dict[str, Any] | None = None
 
 
-def plan_librosa_tasks(category: str) -> list[AugTask]:
-    settings = get_settings()
-    aug_cfg = settings["augmentations"]
-
-    if category not in aug_cfg["enabled_categories"]:
+def plan_librosa_tasks(config: TaskConfig, category: str) -> list[AugTask]:
+    cat = config.categories.get(category)
+    if cat is None or not cat.augment or not cat.librosa:
         return []
 
-    dims = aug_cfg["per_category"].get(category, [])
-    if not dims:
-        return []
-
-    vol_list = aug_cfg["volume_db"] if "volume" in dims else [None]
-    pitch_list = aug_cfg["pitch_semitones"] if "pitch" in dims else [None]
-    speed_list = aug_cfg["speed"] if "speed" in dims else [None]
+    vol_list = config.volume_db if "volume" in cat.librosa else [None]
+    pitch_list = config.pitch_semitones if "pitch" in cat.librosa else [None]
+    speed_list = config.speed if "speed" in cat.librosa else [None]
 
     tasks: list[AugTask] = []
     for v in vol_list:
@@ -71,36 +64,22 @@ def plan_librosa_tasks(category: str) -> list[AugTask]:
     return tasks
 
 
-def plan_audio_aug_tasks(category: str) -> list[AugTask]:
-    settings = get_settings()
-    aug_cfg = settings["augmentations"]
-    aa_cfg = aug_cfg.get("audio_aug") or {}
-
-    if category not in aa_cfg.get("enabled_categories", []):
-        return []
-
-    per_category = aa_cfg.get("per_category") or {}
-    category_methods = per_category.get(category) or {}
-    if not isinstance(category_methods, dict):
+def plan_audio_aug_tasks(config: TaskConfig, category: str) -> list[AugTask]:
+    cat = config.categories.get(category)
+    if cat is None or not cat.augment or not cat.audio_aug:
         return []
 
     tasks: list[AugTask] = []
-    for method, param_sets in category_methods.items():
+    for method, param_sets in cat.audio_aug.items():
         if method not in METHOD_REGISTRY:
             continue
-        if not isinstance(param_sets, list):
-            continue
-        for raw in param_sets:
-            if not isinstance(raw, dict):
-                continue
-            params = resolve_param_set(raw)
-            pid = params_id(params)
+        for params in param_sets:
             tasks.append(
                 AugTask(
                     engine="audio_aug",
                     aug_type=method,
                     aug_params=serialize_params(params),
-                    tag=f"aa_{method}__{pid}",
+                    tag=f"aa_{method}__{params_id(params)}",
                     method=method,
                     params=params,
                 )
@@ -108,13 +87,15 @@ def plan_audio_aug_tasks(category: str) -> list[AugTask]:
     return tasks
 
 
-def plan_all_augmentations(category: str) -> list[AugTask]:
-    return plan_librosa_tasks(category) + plan_audio_aug_tasks(category)
+def plan_all_augmentations(config: TaskConfig, category: str) -> list[AugTask]:
+    return plan_librosa_tasks(config, category) + plan_audio_aug_tasks(config, category)
 
 
-def plan_augmentations(category: str) -> list[tuple[str, str, list[tuple[str, float]], str]]:
+def plan_augmentations(
+    config: TaskConfig, category: str
+) -> list[tuple[str, str, list[tuple[str, float]], str]]:
     """Backward-compatible librosa-only task tuples."""
     return [
         (t.aug_type, t.aug_params, t.transforms or [], t.tag)
-        for t in plan_librosa_tasks(category)
+        for t in plan_librosa_tasks(config, category)
     ]

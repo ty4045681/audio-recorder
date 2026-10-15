@@ -25,7 +25,9 @@ async def submit_recording(
     if pair is None:
         raise HTTPException(status_code=404, detail="session_not_found")
     _, speaker = pair
-    if task_item_id is not None and not tasks_svc.task_item_is_recordable(db, task_item_id):
+    if task_item_id is None:
+        raise HTTPException(status_code=422, detail="task_item_required")
+    if not tasks_svc.task_item_is_recordable(db, task_item_id):
         raise HTTPException(status_code=422, detail="task_item_not_found")
 
     db.rollback()

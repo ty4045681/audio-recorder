@@ -4,13 +4,10 @@ from datetime import datetime
 
 import numpy as np
 import pytest
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
 from app.core.config import CSV_HEADERS
 from app.core import export as export_svc
-from app.db.models import Base, TASK_PUBLISHED
+from app.db.models import TASK_PUBLISHED
 from app.db import repository as repo
 from app.augmentation import librosa as librosa_aug
 from app.augmentation import planner as aug_planner
@@ -20,43 +17,15 @@ from app.services import recording as recording_svc
 from app.services import tasks as tasks_svc
 
 
-@pytest.fixture
-def db():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    yield session
-    session.close()
-
-
-@pytest.fixture
-def speaker(db):
-    sp = repo.create_speaker(
-        db,
-        name="Alice",
-        gender="female",
-        age="26~35",
-        env="办公室",
-        mic_dist="中 (15-25cm)",
-    )
-    db.commit()
-    return sp
-
-
 def _tone(duration: float = 1.0, freq: float = 440.0, amp: float = 0.5) -> np.ndarray:
     sr = 16000
     t = np.linspace(0, duration, int(sr * duration), endpoint=False)
     return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float32)
 
 
-def test_quality_check_rejects_silence():
+def test_quality_check_rejects_silence(seed_config):
     y = np.zeros(16000, dtype=np.float32)
-    ok, errors, _ = qc.quality_check(y, "positive")
+    ok, errors, _ = qc.quality_check(y, seed_config, "positive")
     assert not ok
     assert [issue.model_dump() for issue in errors] == [
         {"code": "qc.peak_too_low", "params": {"peak": pytest.approx(-240.0), "min": -20.0}},
@@ -65,25 +34,25 @@ def test_quality_check_rejects_silence():
     ]
 
 
-def test_quality_check_accepts_tone():
+def test_quality_check_accepts_tone(seed_config):
     y = _tone(duration=1.2, amp=0.3)
-    ok, errors, stats = qc.quality_check(y, "positive")
+    ok, errors, stats = qc.quality_check(y, seed_config, "positive")
     assert ok, errors
     assert stats["duration"] > 0.5
 
 
-def test_plan_augmentations_positive():
-    tasks = aug.plan_augmentations("positive")
+def test_plan_augmentations_positive(seed_config):
+    tasks = aug.plan_augmentations(seed_config, "positive")
     assert len(tasks) == 48
     assert all(len(t) == 4 for t in tasks)
 
 
-def test_plan_augmentations_free_speech_empty():
-    assert aug.plan_augmentations("free_speech") == []
+def test_plan_augmentations_free_speech_empty(seed_config):
+    assert aug.plan_augmentations(seed_config, "free_speech") == []
 
 
-def _publish_task(db, items: list[repo.TaskItemSpec]):
-    task = repo.create_task(db, title="Seeded", items=items)
+def _publish_task(db, items: list[repo.TaskItemSpec], config):
+    task = repo.create_task(db, title="Seeded", items=items, config=config)
     task.status = TASK_PUBLISHED
     task.published_at = datetime.utcnow()
     db.commit()
@@ -96,13 +65,14 @@ def test_progress_without_a_published_task(db, speaker):
     assert (item.task_item_id, item.task_title, item.complete_reason) == (None, "", "no_task")
 
 
-def test_progress_and_next_follow_the_published_task(db, speaker):
+def test_progress_and_next_follow_the_published_task(db, speaker, make_config):
     task = _publish_task(
         db,
         [
             repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=2),
             repo.TaskItemSpec(category="free_speech", text="Talk", repeats=1),
         ],
+        make_config("positive", "free_speech"),
     )
     items = repo.task_items(db, task.id)
 
@@ -131,20 +101,38 @@ def _wav_bytes(y: np.ndarray) -> bytes:
     return buf.getvalue()
 
 
-def test_submit_record_qc_fail(db, speaker):
+def test_submit_record_qc_fail(db, speaker, make_config):
+    task = _publish_task(
+        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=1)], make_config("positive")
+    )
+    item_id = repo.task_items(db, task.id)[0].id
     y = np.zeros(8000, dtype=np.float32)
     result = recording_svc.submit_record(
-        db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+        db,
+        speaker,
+        audio_data=_wav_bytes(y),
+        category="positive",
+        wake_word="Hey Eva",
+        task_item_id=item_id,
     )
     assert not result.success
     assert result.code == "record.error.qc_failed"
     assert result.errors
 
 
-def test_an_over_loud_take_returns_qc_clipping_with_the_measured_level(db, speaker):
+def test_an_over_loud_take_returns_qc_clipping_with_the_measured_level(db, speaker, make_config):
+    task = _publish_task(
+        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=1)], make_config("positive")
+    )
+    item_id = repo.task_items(db, task.id)[0].id
     y = _tone(duration=1.2, amp=1.0)
     result = recording_svc.submit_record(
-        db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+        db,
+        speaker,
+        audio_data=_wav_bytes(y),
+        category="positive",
+        wake_word="Hey Eva",
+        task_item_id=item_id,
     )
     assert not result.success
     assert result.code == "record.error.qc_failed"
@@ -205,14 +193,23 @@ def test_export_csv_headers_and_bom(db, speaker, tmp_path, monkeypatch):
     assert next(reader2) == CSV_HEADERS
 
 
-def test_export_roundtrip_after_submit(db, speaker, tmp_path, monkeypatch):
+def test_export_roundtrip_after_submit(db, speaker, tmp_path, monkeypatch, make_config):
     record_dir = tmp_path / "record_data"
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
     monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
 
+    task = _publish_task(
+        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=1)], make_config("positive")
+    )
+    item_id = repo.task_items(db, task.id)[0].id
     y = _tone(duration=1.2, amp=0.3)
     result = recording_svc.submit_record(
-        db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+        db,
+        speaker,
+        audio_data=_wav_bytes(y),
+        category="positive",
+        wake_word="Hey Eva",
+        task_item_id=item_id,
     )
     assert result.success
 
@@ -238,9 +235,9 @@ def test_apply_transforms_order(monkeypatch):
         call_order.append("speed")
         return original_speed(y, rate)
 
-    def track_pitch(y, semitones):
+    def track_pitch(y, semitones, sample_rate=None):
         call_order.append("pitch")
-        return original_pitch(y, semitones)
+        return original_pitch(y, semitones, sample_rate)
 
     def track_volume(y, db_val, clip=True):
         call_order.append("volume")
@@ -258,12 +255,14 @@ def test_apply_transforms_order(monkeypatch):
     assert len(out) > 0
 
 
-def test_task_item_counts_and_done_clamp(db, speaker, tmp_path, monkeypatch):
+def test_task_item_counts_and_done_clamp(db, speaker, tmp_path, monkeypatch, make_config):
     record_dir = tmp_path / "record_data"
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
     monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
     task = _publish_task(
-        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=1)]
+        db,
+        [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=1)],
+        make_config("positive"),
     )
     item_id = repo.task_items(db, task.id)[0].id
 
@@ -283,16 +282,19 @@ def test_task_item_counts_and_done_clamp(db, speaker, tmp_path, monkeypatch):
     assert tasks_svc.item_done_map(db, speaker.id, repo.task_items(db, task.id)) == {item_id: 1}
 
 
-def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
+def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch, make_config):
     record_dir = tmp_path / "record_data"
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
     monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
 
-    expected_aug = len(aug_planner.plan_all_augmentations("positive"))
+    config = make_config("positive")
+    expected_aug = len(aug_planner.plan_all_augmentations(config, "positive"))
     assert expected_aug == 58
 
     task = _publish_task(
-        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=5)]
+        db,
+        [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=5)],
+        config,
     )
     item_id = repo.task_items(db, task.id)[0].id
 

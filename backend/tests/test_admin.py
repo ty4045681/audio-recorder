@@ -6,57 +6,10 @@ import io
 import zipfile
 from datetime import datetime
 
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.core.config import CONFIG_PATH
 from app.core.settings import get_app_settings
-from app.db.models import Base
 from app.db import repository as repo
-from app.db.session import get_db
-from app.main import app
-
-
-@pytest.fixture
-def db():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    yield session
-    session.close()
-
-
-@pytest.fixture
-def client(db):
-    def _override():
-        yield db
-
-    app.dependency_overrides[get_db] = _override
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def speaker(db):
-    sp = repo.create_speaker(
-        db,
-        name="Alice",
-        gender="female",
-        age="26~35",
-        env="办公室",
-        mic_dist="中 (15-25cm)",
-    )
-    db.commit()
-    return sp
 
 
 def _auth_header(client: TestClient) -> dict[str, str]:
@@ -223,33 +176,28 @@ def test_export_zip(client, db, speaker, tmp_path, monkeypatch):
     assert "recording_info.csv" in names
 
 
-def test_config_put_invalid(client):
+def test_admin_settings_round_trip(client):
+    assert client.get("/api/v1/admin/settings").status_code == 401
     headers = _auth_header(client)
-    res = client.put(
-        "/api/v1/admin/config/raw",
+    assert client.get("/api/v1/admin/settings", headers=headers).json() == {
+        "sample_rate": 16000,
+        "channels": 1,
+        "bit_depth": 16,
+        "history_limit": 8,
+    }
+
+    saved = client.put(
+        "/api/v1/admin/settings",
         headers=headers,
-        json={"content": "not: valid: yaml: ["},
+        json={"sample_rate": 8000, "channels": 2, "bit_depth": 24, "history_limit": 20},
     )
-    assert res.status_code == 400
-
-
-def test_config_get_put(client, tmp_path, monkeypatch):
-    cfg = tmp_path / "wake_words.yaml"
-    original = CONFIG_PATH.read_text(encoding="utf-8")
-    cfg.write_text(original, encoding="utf-8")
-    backup_dir = tmp_path / "backups"
-    monkeypatch.setattr("app.api.v1.admin.config.CONFIG_PATH", cfg)
-    monkeypatch.setattr("app.api.v1.admin.config.BACKUP_DIR", backup_dir)
-
-    headers = _auth_header(client)
-    res = client.get("/api/v1/admin/config/raw", headers=headers)
-    assert res.status_code == 200
-    assert "categories" in res.json()["content"]
-
-    res2 = client.put(
-        "/api/v1/admin/config/raw",
-        headers=headers,
-        json={"content": original},
-    )
-    assert res2.status_code == 200
-    assert backup_dir.exists()
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "sample_rate": 8000,
+        "channels": 2,
+        "bit_depth": 24,
+        "history_limit": 20,
+    }
+    assert client.get("/api/v1/admin/settings", headers=headers).json() == saved.json()
+    public = client.get("/api/v1/config").json()
+    assert (public["sample_rate"], public["history_limit"]) == (8000, 20)

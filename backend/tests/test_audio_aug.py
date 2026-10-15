@@ -44,37 +44,37 @@ def test_audio_aug_transforms_smoke(method, params):
     assert len(out) > 0
 
 
-def test_plan_librosa_positive():
-    tasks = planner.plan_librosa_tasks("positive")
+def test_plan_librosa_positive(seed_config):
+    tasks = planner.plan_librosa_tasks(seed_config, "positive")
     assert len(tasks) == 48
     assert all(t.engine == "librosa" for t in tasks)
 
 
-def test_plan_audio_aug_positive():
-    tasks = planner.plan_audio_aug_tasks("positive")
+def test_plan_audio_aug_positive(seed_config):
+    tasks = planner.plan_audio_aug_tasks(seed_config, "positive")
     assert len(tasks) == 10
     assert all(t.engine == "audio_aug" for t in tasks)
     methods = {t.method for t in tasks}
     assert methods == set(aa_registry.METHOD_REGISTRY.keys())
 
 
-def test_plan_audio_aug_near_negative():
-    tasks = planner.plan_audio_aug_tasks("near_negative")
+def test_plan_audio_aug_near_negative(seed_config):
+    tasks = planner.plan_audio_aug_tasks(seed_config, "near_negative")
     assert len(tasks) == 1
     assert tasks[0].method == "noise_mix"
 
 
-def test_plan_all_augmentations_positive():
-    tasks = planner.plan_all_augmentations("positive")
+def test_plan_all_augmentations_positive(seed_config):
+    tasks = planner.plan_all_augmentations(seed_config, "positive")
     assert len(tasks) == 58
 
 
-def test_plan_augmentations_backward_compat():
-    legacy = aug.plan_augmentations("positive")
+def test_plan_augmentations_backward_compat(seed_config):
+    legacy = aug.plan_augmentations(seed_config, "positive")
     assert len(legacy) == 48
     assert all(len(t) == 4 for t in legacy)
 
 
-def test_plan_augmentations_free_speech_empty():
-    assert planner.plan_all_augmentations("free_speech") == []
-    assert aug.plan_augmentations("free_speech") == []
+def test_plan_augmentations_free_speech_empty(seed_config):
+    assert planner.plan_all_augmentations(seed_config, "free_speech") == []
+    assert aug.plan_augmentations(seed_config, "free_speech") == []
