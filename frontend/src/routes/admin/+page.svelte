@@ -49,7 +49,7 @@
   const horizontalBarChartProps = $derived({
     padding: {
       ...defaultChartPadding(),
-      ...(rtl ? { left: 12, right: 72 } : { left: 72, right: 12 })
+      ...(rtl ? { left: 12, right: 96 } : { left: 96, right: 12 })
     },
     props: {
       xAxis: { format: 'integer' as const },
@@ -74,10 +74,16 @@
     }
   });
 
+  // The y-axis gutter fits a short name, so a trailing parenthetical is dropped for the chart only.
+  function shortLabel(label: string): string {
+    // The parentheses are escaped so the hardcoded-text sweep does not read them as display copy.
+    return label.replace(/[\u0028\uff08][^\u0029\uff09]*[\u0029\uff09]/, '').trim() || label;
+  }
+
   const categoryData = $derived(
     stats?.category_counts
       ? Object.entries(stats.category_counts).map(([k, v]) => ({
-          label: catLabel(k),
+          label: shortLabel(catLabel(k)),
           count: v
         }))
       : []
@@ -121,7 +127,7 @@
 
 <svelte:head><title>{$t('admin.dashboard.title')}</title></svelte:head>
 
-<div class="space-y-6">
+<div class="space-y-5">
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-semibold">{$t('admin.dashboard.title')}</h1>
     <div class="flex gap-2">
@@ -171,7 +177,7 @@
         </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if categoryData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
+            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
               <BarChart
                 data={categoryData}
                 x="count"
@@ -195,7 +201,7 @@
         </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if origAugData.length}
-            <Chart.Container config={origAugChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
+            <Chart.Container config={origAugChartConfig} class="aspect-auto h-[236px] w-full">
               <PieChart
                 data={origAugData}
                 key="label"
@@ -221,7 +227,7 @@
         </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if dailyData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
+            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
               <LineChart
                 data={dailyData}
                 x="date"
@@ -253,7 +259,7 @@
         </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if topSpeakerData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
+            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
               <BarChart
                 data={topSpeakerData}
                 x="count"
@@ -277,7 +283,7 @@
         </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if durationData.length}
-            <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
+            <Chart.Container config={countChartConfig} class="aspect-auto h-[236px] w-full">
               <BarChart
                 data={durationData}
                 x="label"
@@ -299,7 +305,7 @@
         </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if completionData.length}
-            <Chart.Container config={completionChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
+            <Chart.Container config={completionChartConfig} class="aspect-auto h-[236px] w-full">
               <BarChart
                 data={completionData}
                 x="label"

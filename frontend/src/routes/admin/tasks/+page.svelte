@@ -246,7 +246,7 @@
 			<div class="space-y-2">
 				{#each rows as row, index (row.uid)}
 					<div class="flex items-center gap-2">
-						<Select bind:value={row.category} items={categoryItems} class="w-40 shrink-0" />
+						<Select bind:value={row.category} items={categoryItems} class="w-48 shrink-0" />
 						<Input
 							bind:value={row.text}
 							placeholder={$t('admin.tasks.text_placeholder')}
