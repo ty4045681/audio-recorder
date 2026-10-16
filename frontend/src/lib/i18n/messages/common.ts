@@ -13,12 +13,18 @@ export const commonZh = {
   'category.near_negative': '近音负样本',
   'category.incomplete': '不完整唤醒',
   'category.free_speech': '自由说话',
+  'category.explicit': '明确',
+  'category.vague': '模糊',
+  'category.dialect': '方言变体',
   'category.legend':
-    '**四个类别说明：**\n' +
+    '**七个类别说明：**\n' +
     '- **正样本**：完整、标准地说出目标唤醒词，是模型要识别的目标。\n' +
     '- **近音负样本**：与唤醒词发音接近但**不应该**触发的短语，用来测模型抗误唤醒能力。\n' +
     '- **不完整唤醒**：唤醒词的一部分，不应该触发唤醒。\n' +
-    '- **自由说话**：连续说约 5 秒、内容中**不包含**唤醒词，模拟日常对话场景，评估误唤醒率。',
+    '- **自由说话**：连续说约 5 秒、内容中**不包含**唤醒词，模拟日常对话场景，评估误唤醒率。\n' +
+    '- **明确**：发音清晰、吐字明确的样本（词条由管理员在后台配置）。\n' +
+    '- **模糊**：发音含糊、口齿不清的样本（词条由管理员在后台配置）。\n' +
+    '- **方言变体**：带方言口音或用词的样本（词条由管理员在后台配置）。',
 
   'gender.male': '男',
   'gender.female': '女',
@@ -52,12 +58,18 @@ export const commonEn: Record<keyof typeof commonZh, string> = {
   'category.near_negative': 'Near-miss negative',
   'category.incomplete': 'Incomplete wake word',
   'category.free_speech': 'Free speech',
+  'category.explicit': 'Explicit',
+  'category.vague': 'Vague',
+  'category.dialect': 'Dialect variant',
   'category.legend':
-    '**What the four categories are for:**\n' +
+    '**What the seven categories are for:**\n' +
     '- **Positive**: the full wake word, spoken plainly. This is what the model must fire on.\n' +
     '- **Near-miss negative**: a phrase close to the wake word that must **not** fire it. Measures false-accept resistance.\n' +
     '- **Incomplete wake word**: part of the wake word. It must not fire.\n' +
-    '- **Free speech**: about five seconds of continuous speech with **no** wake word in it, for measuring false accepts in ordinary conversation.',
+    '- **Free speech**: about five seconds of continuous speech with **no** wake word in it, for measuring false accepts in ordinary conversation.\n' +
+    '- **Explicit**: clearly and precisely pronounced takes (the admin sets the prompts).\n' +
+    '- **Vague**: mumbled or slurred takes (the admin sets the prompts).\n' +
+    '- **Dialect**: takes with a regional accent or wording (the admin sets the prompts).',
 
   'gender.male': 'Male',
   'gender.female': 'Female',

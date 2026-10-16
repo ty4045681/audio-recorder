@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { adminApi, type AdminSpeakerItem } from '$lib/api/admin';
 	import { api, type Choice } from '$lib/api/client';
+	import { CATEGORY_IDS } from '$lib/categories';
 	import { t, type MessageKey } from '$lib/i18n';
 	import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
 	import { taskScope } from '$lib/stores/taskScope';
@@ -21,7 +22,7 @@
 	let search = $state('');
 	let loading = $state(true);
 
-	const catKeys = ['positive', 'near_negative', 'incomplete', 'free_speech'];
+	const catKeys = CATEGORY_IDS;
 	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
 	const choices = $state<{ gender: Choice[]; age: Choice[]; env: Choice[]; mic_dist: Choice[] }>({

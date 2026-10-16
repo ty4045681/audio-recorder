@@ -500,6 +500,47 @@ def test_augmented_rows_inherit_the_task_item_id(client, db, make_config):
     assert sum(1 for row in rows if row.is_original) == 1
 
 
+def test_the_pronunciation_categories_record_under_their_own_prompt(
+    client, db, tmp_path, monkeypatch, make_config
+):
+    """Explicit / vague / dialect are ordinary categories: publish, hand out, file under the prompt."""
+    record_dir = tmp_path / "record_data"
+    monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
+    monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
+    headers = _auth(client)
+    task = _publish(
+        client,
+        headers,
+        "Accents",
+        [
+            {"category": "explicit", "text": "Hey Eva", "repeats": 1},
+            {"category": "vague", "text": "Hey Eva", "repeats": 1},
+            {"category": "dialect", "text": "Hey Eva", "repeats": 1},
+        ],
+        make_config("explicit", "vague", "dialect"),
+    )
+    session_id = _session(client)["session_id"]
+
+    assert _next(client, session_id)["category"] == "explicit"
+
+    for item in task["items"]:
+        res = _submit(
+            client,
+            session_id,
+            task_item_id=item["id"],
+            text="Hey Eva",
+            category=item["category"],
+            duration=1.2,
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["success"] is True
+        assert res.json()["aug_count"] == 4  # volume only: the four volume_db values
+
+    assert sorted(
+        {path.relative_to(record_dir).parts[:2] for path in record_dir.rglob("orig__*.wav")}
+    ) == [("dialect", "Hey_Eva"), ("explicit", "Hey_Eva"), ("vague", "Hey_Eva")]
+
+
 def test_zip_and_count_honour_the_task_id_filter(
     client, db, speaker, tmp_path, monkeypatch, make_config
 ):
@@ -649,7 +690,15 @@ def test_config_and_session_carry_no_translated_prose(client):
     assert "category_labels" not in body
     assert "category_legend" not in body
     assert "quality_check" not in body
-    assert body["category_ids"] == ["positive", "near_negative", "incomplete", "free_speech"]
+    assert body["category_ids"] == [
+        "positive",
+        "near_negative",
+        "incomplete",
+        "free_speech",
+        "explicit",
+        "vague",
+        "dialect",
+    ]
     assert body["sample_rate"] == 16000
     assert body["history_limit"] == 8
     assert body["gender_choices"] == [

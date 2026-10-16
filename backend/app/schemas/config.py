@@ -8,7 +8,19 @@ from pydantic import BaseModel, ConfigDict, Field
 
 LibrosaDimension = Literal["volume", "pitch", "speed"]
 
-CATEGORY_IDS: tuple[str, ...] = ("positive", "near_negative", "incomplete", "free_speech")
+CATEGORY_IDS: tuple[str, ...] = (
+    "positive",
+    "near_negative",
+    "incomplete",
+    "free_speech",
+    "explicit",
+    "vague",
+    "dialect",
+)
+
+# Categories whose item text is a free-form instruction rather than a phrase to read aloud: their
+# takes are stored under the category name instead of under a sanitized prompt.
+FREE_FORM_CATEGORIES: frozenset[str] = frozenset({"free_speech"})
 
 DEFAULT_SAMPLE_RATE = 16000
 DEFAULT_CHANNELS = 1

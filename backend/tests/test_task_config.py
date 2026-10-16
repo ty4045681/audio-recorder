@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -21,7 +22,7 @@ from app.core.settings import get_app_settings
 from app.db import repository as repo
 from app.db.models import Base, RecordingTask, SiteSettings
 from app.db.session import migrate_schema
-from app.schemas.config import QualityConfig, TaskConfig
+from app.schemas.config import CATEGORY_IDS, QualityConfig, TaskConfig
 from app.services import recording as recording_svc
 from app.services import tasks as tasks_svc
 
@@ -388,6 +389,29 @@ def test_the_seed_transcribes_every_yaml_key_into_the_task_config(tmp_path):
                     "librosa": [],
                     "audio_aug": {},
                 },
+                # The three skeletons the admin fills in later: seeded with a duration range and
+                # volume-only augmentation, and no items until a task names them.
+                "explicit": {
+                    "duration_min": 0.5,
+                    "duration_max": 3.5,
+                    "augment": True,
+                    "librosa": ["volume"],
+                    "audio_aug": {},
+                },
+                "vague": {
+                    "duration_min": 0.5,
+                    "duration_max": 3.5,
+                    "augment": True,
+                    "librosa": ["volume"],
+                    "audio_aug": {},
+                },
+                "dialect": {
+                    "duration_min": 0.5,
+                    "duration_max": 3.5,
+                    "augment": True,
+                    "librosa": ["volume"],
+                    "audio_aug": {},
+                },
             },
         }
         assert sorted(task.config["categories"]["positive"]) == [
@@ -469,6 +493,21 @@ def test_the_migration_and_seed_config_a_task_that_predates_the_column(tmp_path)
     with Session(engine) as db:
         assert db.get(RecordingTask, 1).config == seeded
         assert db.scalar(select(func.count()).select_from(SiteSettings)) == 1
+
+
+FRONTEND_CATEGORIES = (
+    Path(__file__).resolve().parents[2] / "frontend" / "src" / "lib" / "categories.ts"
+)
+
+
+@pytest.mark.skipif(
+    not FRONTEND_CATEGORIES.is_file(), reason="the frontend sources are not part of an image build"
+)
+def test_the_frontend_category_list_matches_the_backend():
+    """Each side keeps the list; a category added to one alone would go missing in the other."""
+    source = FRONTEND_CATEGORIES.read_text(encoding="utf-8")
+    listed = re.findall(r"'([a-z_]+)'", source.split("] as const", 1)[0])
+    assert listed == list(CATEGORY_IDS)
 
 
 def test_a_module_import_in_a_yaml_free_tree_finds_the_root(tmp_path):

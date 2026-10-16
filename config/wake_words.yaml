@@ -2,6 +2,7 @@
 # =========================================================
 # KWS 测试集采集配置
 # 唤醒词目标："Hey Eva"
+# 类别：positive / near_negative / incomplete / free_speech / explicit / vague / dialect
 # =========================================================
 
 categories:
@@ -50,17 +51,35 @@ categories:
       - text: "[自由说话] 请用您熟悉的语言连续说约 5 秒钟（介绍自己、念一段课文、随便聊天等），全程不要出现唤醒词 Hey Eva。"
         sample_audio: ""
 
+  # ---------- 明确 / 模糊 / 方言变体（骨架：词条由管理员在后台填写） ----------
+  # items 为空时这三类不会进入采集流程；管理员在 /admin/tasks 新建任务时给这三类加上词条即可录制。
+  explicit:
+    repeats_per_speaker: 3
+    duration_range: [0.5, 3.5]
+    items: []
+
+  vague:
+    repeats_per_speaker: 3
+    duration_range: [0.5, 3.5]
+    items: []
+
+  dialect:
+    repeats_per_speaker: 3
+    duration_range: [0.5, 3.5]
+    items: []
+
 
 # =========================================================
 # 增广配置
 # 正样本：volume × pitch × speed 笛卡尔积（3 × 2 × 3 = 18 个变体）
 # 近音负样本 / 不完整：只做音量增广（3 个变体）
+# 明确 / 模糊 / 方言变体：骨架默认只做音量增广，可在后台任务编辑器里加维度
 # 自由说话：不增广
 # =========================================================
 augmentations:
 
   # 启用列表（哪些类别参与增广）
-  enabled_categories: [positive, near_negative, incomplete]
+  enabled_categories: [positive, near_negative, incomplete, explicit, vague, dialect]
 
   # 各维度可选值
   volume_db:        [+6, -6, -12, +12]      # dB
@@ -72,6 +91,9 @@ augmentations:
     positive:        [volume, pitch, speed]   # 笛卡尔积全开
     near_negative:   [volume]                 # 仅音量
     incomplete:      [volume]                 # 仅音量
+    explicit:        [volume]                 # 骨架默认；可在后台加 pitch/speed
+    vague:           [volume]
+    dialect:         [volume]
 
   # 音量增广后是否削顶（防止过载）
   clip_after_volume: true
