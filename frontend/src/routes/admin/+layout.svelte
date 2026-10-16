@@ -1,6 +1,8 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { clearAdminToken } from '$lib/stores/auth';
+	import { initTaskScope, taskHref, taskScope } from '$lib/stores/taskScope';
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { t, type MessageKey } from '$lib/i18n';
@@ -18,6 +20,10 @@
 	];
 
 	const isLogin = $derived($page.url.pathname === '/admin/login');
+
+	onMount(() => {
+		if (!isLogin) initTaskScope();
+	});
 
 	function logout() {
 		clearAdminToken();
@@ -39,7 +45,7 @@
 			<nav class="min-h-0 flex-1 space-y-0.5 overflow-y-auto px-2.5 pb-3">
 				{#each nav as item}
 					<a
-						href={item.href}
+						href={taskHref(item.href, $taskScope)}
 						class="hover:bg-accent block rounded-md px-2.5 py-1.5 text-sm transition-colors {$page.url.pathname ===
 						item.href
 							? 'bg-accent font-medium'

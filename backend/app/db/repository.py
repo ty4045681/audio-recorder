@@ -6,7 +6,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import func, select, update
+from sqlalchemy import Select, func, select, update
 from sqlalchemy.orm import Session
 
 from app.db.models import (
@@ -52,6 +52,17 @@ class TaskItemSpec:
     sample_audio: str | None = None
 
 
+def _task_scope(task_id: int):
+    """Recordings attributed to a task through their task item.
+
+    A take with a null task_item_id belongs to no task, so it drops out of every
+    task's numbers instead of falling into whichever task is queried first.
+    """
+    return Recording.task_item_id.in_(
+        select(RecordingTaskItem.id).where(RecordingTaskItem.task_id == task_id)
+    )
+
+
 def _recording_filters_stmt(filters: RecordingFilters | None):
     stmt = select(Recording, Speaker).join(Speaker, Recording.speaker_id == Speaker.id)
     if filters is None:
@@ -78,13 +89,7 @@ def _recording_filters_stmt(filters: RecordingFilters | None):
             | Recording.category.ilike(q)
         )
     if filters.task_id is not None:
-        stmt = stmt.where(
-            Recording.task_item_id.in_(
-                select(RecordingTaskItem.id).where(
-                    RecordingTaskItem.task_id == filters.task_id
-                )
-            )
-        )
+        stmt = stmt.where(_task_scope(filters.task_id))
     return stmt
 
 
@@ -305,11 +310,7 @@ def task_item_original_counts(
     if speaker_id is not None:
         stmt = stmt.where(Recording.speaker_id == speaker_id)
     if task_id is not None:
-        stmt = stmt.where(
-            Recording.task_item_id.in_(
-                select(RecordingTaskItem.id).where(RecordingTaskItem.task_id == task_id)
-            )
-        )
+        stmt = stmt.where(_task_scope(task_id))
     rows = db.execute(stmt).all()
     return [(int(item_id), int(sp_id), int(cnt)) for item_id, sp_id, cnt in rows]
 
@@ -380,11 +381,16 @@ def list_speakers(
     offset: int = 0,
     limit: int = 50,
     search: str | None = None,
+    task_id: int | None = None,
 ) -> tuple[list[Speaker], int]:
     base = select(Speaker)
     if search:
         q = f"%{search.strip()}%"
         base = base.where(Speaker.name.ilike(q))
+    if task_id is not None:
+        base = base.where(
+            Speaker.id.in_(select(Recording.speaker_id).where(_task_scope(task_id)))
+        )
     total = db.scalar(select(func.count()).select_from(base.subquery())) or 0
     rows = db.scalars(
         base.order_by(Speaker.created_at.desc()).offset(offset).limit(limit)
@@ -392,10 +398,15 @@ def list_speakers(
     return list(rows), int(total)
 
 
-def get_speaker_last_recorded(db: Session, speaker_id: int) -> datetime | None:
-    return db.scalar(
-        select(func.max(Recording.recorded_at)).where(Recording.speaker_id == speaker_id)
+def get_speaker_last_recorded(
+    db: Session, speaker_id: int, *, task_id: int | None = None
+) -> datetime | None:
+    stmt = select(func.max(Recording.recorded_at)).where(
+        Recording.speaker_id == speaker_id
     )
+    if task_id is not None:
+        stmt = stmt.where(_task_scope(task_id))
+    return db.scalar(stmt)
 
 
 def query_recordings(
@@ -461,9 +472,9 @@ def _histogram(values: list[float], edges: list[float]) -> list[dict[str, float 
     ]
 
 
-def _published_category_targets(db: Session) -> dict[str, int]:
-    """Repeats the published task asks per category; the YAML used to hold this."""
-    task = get_published_task(db)
+def _category_targets(db: Session, task_id: int | None = None) -> dict[str, int]:
+    """Repeats the selected task asks per category; the published task by default."""
+    task = get_task(db, task_id) if task_id is not None else get_published_task(db)
     if task is None:
         return {}
     targets: dict[str, int] = {}
@@ -472,26 +483,49 @@ def _published_category_targets(db: Session) -> dict[str, int]:
     return targets
 
 
-def get_stats_overview(db: Session) -> dict:
+def get_stats_overview(db: Session, *, task_id: int | None = None) -> dict:
+    scope = _task_scope(task_id) if task_id is not None else None
+
+    def scoped(stmt: Select) -> Select:
+        return stmt if scope is None else stmt.where(scope)
+
     category_counts: dict[str, int] = {}
     for cat in CATEGORY_IDS:
         cnt = db.scalar(
-            select(func.count())
-            .select_from(Recording)
-            .where(Recording.category == cat, Recording.is_original.is_(True))
+            scoped(
+                select(func.count())
+                .select_from(Recording)
+                .where(Recording.category == cat, Recording.is_original.is_(True))
+            )
         ) or 0
         category_counts[cat] = int(cnt)
 
-    speaker_count = int(db.scalar(select(func.count()).select_from(Speaker)) or 0)
+    if scope is None:
+        speaker_count = int(db.scalar(select(func.count()).select_from(Speaker)) or 0)
+    else:
+        speaker_count = int(
+            db.scalar(
+                select(func.count(func.distinct(Recording.speaker_id))).where(scope)
+            )
+            or 0
+        )
     original_count = int(
         db.scalar(
-            select(func.count()).select_from(Recording).where(Recording.is_original.is_(True))
+            scoped(
+                select(func.count())
+                .select_from(Recording)
+                .where(Recording.is_original.is_(True))
+            )
         )
         or 0
     )
     augmented_count = int(
         db.scalar(
-            select(func.count()).select_from(Recording).where(Recording.is_original.is_(False))
+            scoped(
+                select(func.count())
+                .select_from(Recording)
+                .where(Recording.is_original.is_(False))
+            )
         )
         or 0
     )
@@ -499,15 +533,17 @@ def get_stats_overview(db: Session) -> dict:
     today_start = datetime.combine(date.today(), datetime.min.time())
     today_count = int(
         db.scalar(
-            select(func.count())
-            .select_from(Recording)
-            .where(Recording.is_original.is_(True), Recording.recorded_at >= today_start)
+            scoped(
+                select(func.count())
+                .select_from(Recording)
+                .where(Recording.is_original.is_(True), Recording.recorded_at >= today_start)
+            )
         )
         or 0
     )
 
     completion: dict[str, dict[str, int | float]] = {}
-    targets = _published_category_targets(db)
+    targets = _category_targets(db, task_id)
     for cat_name in CATEGORY_IDS:
         target_per_speaker = targets.get(cat_name, 0)
         target = target_per_speaker * speaker_count if speaker_count else target_per_speaker
@@ -519,8 +555,9 @@ def get_stats_overview(db: Session) -> dict:
         }
 
     daily_rows = db.execute(
-        select(func.date(Recording.recorded_at), func.count())
-        .where(Recording.is_original.is_(True))
+        scoped(select(func.date(Recording.recorded_at), func.count()).where(
+            Recording.is_original.is_(True)
+        ))
         .group_by(func.date(Recording.recorded_at))
         .order_by(func.date(Recording.recorded_at))
     ).all()
@@ -529,9 +566,11 @@ def get_stats_overview(db: Session) -> dict:
     ]
 
     top_speakers_rows = db.execute(
-        select(Speaker.name, func.count())
-        .join(Recording, Recording.speaker_id == Speaker.id)
-        .where(Recording.is_original.is_(True))
+        scoped(
+            select(Speaker.name, func.count())
+            .join(Recording, Recording.speaker_id == Speaker.id)
+            .where(Recording.is_original.is_(True))
+        )
         .group_by(Speaker.id, Speaker.name)
         .order_by(func.count().desc())
         .limit(10)
@@ -541,7 +580,7 @@ def get_stats_overview(db: Session) -> dict:
     durations = [
         float(r)
         for r in db.scalars(
-            select(Recording.duration).where(Recording.is_original.is_(True))
+            scoped(select(Recording.duration).where(Recording.is_original.is_(True)))
         ).all()
     ]
     duration_hist = _histogram(durations, [0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 10.0])
@@ -563,10 +602,11 @@ def get_stats_overview(db: Session) -> dict:
     }
 
 
-def get_qc_summary(db: Session) -> dict:
-    originals = db.scalars(
-        select(Recording).where(Recording.is_original.is_(True))
-    ).all()
+def get_qc_summary(db: Session, *, task_id: int | None = None) -> dict:
+    stmt = select(Recording).where(Recording.is_original.is_(True))
+    if task_id is not None:
+        stmt = stmt.where(_task_scope(task_id))
+    originals = db.scalars(stmt).all()
 
     durations = [r.duration for r in originals]
     peaks = [r.peak_dbfs for r in originals]
@@ -576,7 +616,8 @@ def get_qc_summary(db: Session) -> dict:
     peak_hist = _histogram(peaks, [-60, -40, -30, -20, -15, -10, -6, -3, 0])
     rms_hist = _histogram(rms_values, [-60, -45, -35, -30, -25, -20, -15, -10, -6])
 
-    config = published_task_config(db)
+    task = get_task(db, task_id) if task_id is not None else get_published_task(db)
+    config = task_config(task) if task is not None else None
     quality = config.quality if config is not None else QualityConfig()
     categories_cfg = config.categories if config is not None else {}
 

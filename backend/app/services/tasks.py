@@ -283,12 +283,16 @@ class NextItem:
 
 
 def item_done_map(
-    db: Session, speaker_id: int, items: list[RecordingTaskItem]
+    db: Session,
+    speaker_id: int,
+    items: list[RecordingTaskItem],
+    *,
+    task_id: int | None = None,
 ) -> dict[int, int]:
     counts = {
         item_id: count
         for item_id, _speaker_id, count in repo.task_item_original_counts(
-            db, speaker_id=speaker_id
+            db, speaker_id=speaker_id, task_id=task_id
         )
     }
     return {item.id: min(counts.get(item.id, 0), item.repeats) for item in items}
@@ -331,12 +335,14 @@ def select_next_item(db: Session, speaker_id: int, *, after: int | None = None) 
     return NextItem(None, task.title, None, "", 0, 0, None, TASK_COMPLETE)
 
 
-def get_speaker_progress(db: Session, speaker_id: int) -> dict[str, tuple[int, int]]:
-    task = repo.get_published_task(db)
+def get_speaker_progress(
+    db: Session, speaker_id: int, *, task_id: int | None = None
+) -> dict[str, tuple[int, int]]:
+    task = repo.get_task(db, task_id) if task_id is not None else repo.get_published_task(db)
     if task is None:
         return {}
     items = repo.task_items(db, task.id)
-    done = item_done_map(db, speaker_id, items)
+    done = item_done_map(db, speaker_id, items, task_id=task_id)
     progress: dict[str, list[int]] = {}
     for item in items:
         slot = progress.setdefault(item.category, [0, 0])

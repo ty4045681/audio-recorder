@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { untrack } from 'svelte';
 	import { BarChart, defaultChartPadding } from 'layerchart';
 	import { adminApi, fetchAudioBlobUrl, type AdminStatsResponse } from '$lib/api/admin';
 	import { directionFor, locale, t, type MessageKey } from '$lib/i18n';
+	import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
+	import { taskScope } from '$lib/stores/taskScope';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Chart from '$lib/components/ui/chart/index.js';
@@ -55,15 +57,21 @@
 		)
 	);
 
-	onMount(async () => {
+	async function load(taskId: number | null) {
 		loading = true;
 		try {
-			stats = await adminApi.getStats();
+			stats = await adminApi.getStats({ task_id: taskId ?? undefined });
+			error = '';
 		} catch (e) {
 			error = e instanceof Error ? e.message : $t('admin.common.load_failed');
 		} finally {
 			loading = false;
 		}
+	}
+
+	$effect(() => {
+		const taskId = $taskScope;
+		untrack(() => void load(taskId));
 	});
 
 	const durationData = $derived(
@@ -96,6 +104,8 @@
 <svelte:head><title>{$t('admin.qc.title')}</title></svelte:head>
 
 <div class="space-y-4">
+	<TaskFilterBanner />
+
 	<h1 class="text-2xl font-semibold">{$t('admin.qc.title')}</h1>
 
 	{#if loading}

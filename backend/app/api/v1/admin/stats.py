@@ -18,7 +18,8 @@ router = APIRouter()
 def admin_stats(
     _admin: Annotated[str, Depends(get_current_admin)],
     db: Session = Depends(get_db),
+    task_id: int | None = None,
 ):
-    overview = repo.get_stats_overview(db)
-    qc = repo.get_qc_summary(db)
+    overview = repo.get_stats_overview(db, task_id=task_id)
+    qc = repo.get_qc_summary(db, task_id=task_id)
     return {**overview, "qc": qc}

@@ -306,10 +306,12 @@ export const adminApi = {
     return res.json();
   },
 
-  getStats: () => request<AdminStatsResponse>('/stats'),
+  getStats: (params: { task_id?: number } = {}) =>
+    request<AdminStatsResponse>(`/stats${toQuery(params)}`),
 
-  getSpeakers: (params: { offset?: number; limit?: number; search?: string } = {}) =>
-    request<Paginated<AdminSpeakerItem>>(`/speakers${toQuery(params)}`),
+  getSpeakers: (
+    params: { offset?: number; limit?: number; search?: string; task_id?: number } = {}
+  ) => request<Paginated<AdminSpeakerItem>>(`/speakers${toQuery(params)}`),
 
   getRecordings: (
     params: {

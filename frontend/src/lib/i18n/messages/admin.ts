@@ -28,6 +28,11 @@ export const adminZh = {
   'admin.common.all_categories': '全部类别',
   'admin.common.speaker_id': '说话人 ID',
 
+  'admin.task_filter.published': '当前发布任务',
+  'admin.task_filter.none_published': '暂无发布任务',
+  'admin.task_filter.label': '任务筛选',
+  'admin.task_filter.all': '全部任务',
+
   'admin.col.time': '时间',
   'admin.col.speaker': '说话人',
   'admin.col.category': '类别',
@@ -273,6 +278,11 @@ export const adminEn: Record<keyof typeof adminZh, string> = {
   'admin.common.original': 'Original',
   'admin.common.all_categories': 'All categories',
   'admin.common.speaker_id': 'Speaker ID',
+
+  'admin.task_filter.published': 'Published task',
+  'admin.task_filter.none_published': 'No task published',
+  'admin.task_filter.label': 'Task filter',
+  'admin.task_filter.all': 'All tasks',
 
   'admin.col.time': 'Time',
   'admin.col.speaker': 'Speaker',

@@ -1,8 +1,10 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { untrack } from 'svelte';
   import { BarChart, LineChart, PieChart, defaultChartPadding } from 'layerchart';
   import { adminApi, type AdminStatsResponse } from '$lib/api/admin';
   import { directionFor, locale, t, type MessageKey } from '$lib/i18n';
+  import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
+  import { taskScope } from '$lib/stores/taskScope';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Chart from '$lib/components/ui/chart/index.js';
@@ -66,15 +68,21 @@
     labelPlacement: 'end' as const
   });
 
-  onMount(async () => {
+  async function load(taskId: number | null) {
     loading = true;
     try {
-      stats = await adminApi.getStats();
+      stats = await adminApi.getStats({ task_id: taskId ?? undefined });
+      error = '';
     } catch (e) {
       error = e instanceof Error ? e.message : $t('admin.common.load_failed');
     } finally {
       loading = false;
     }
+  }
+
+  $effect(() => {
+    const taskId = $taskScope;
+    untrack(() => void load(taskId));
   });
 
   // The y-axis gutter fits a short name, so a trailing parenthetical is dropped for the chart only.
@@ -159,6 +167,8 @@
 <svelte:head><title>{$t('admin.dashboard.title')}</title></svelte:head>
 
 <div class="space-y-4">
+  <TaskFilterBanner />
+
   <div class="flex items-center justify-between">
     <h1 class="text-2xl font-semibold">{$t('admin.dashboard.title')}</h1>
     <div class="flex gap-2">
