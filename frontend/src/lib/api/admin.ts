@@ -280,6 +280,14 @@ interface ImportResponse {
   rows: ImportedRow[];
 }
 
+export interface TaskTemplateRequest {
+  headers: string[];
+  categories: string[];
+}
+
+/** Stable in every locale, so a downloaded file keeps one name. */
+export const TASK_TEMPLATE_FILENAME = 'task-import-template.xlsx';
+
 function sharedFilterQuery(filters: ExportFilters) {
   return {
     category: filters.category,
@@ -389,6 +397,13 @@ export const adminApi = {
       throw e;
     }
   },
+
+  downloadTaskTemplate: (body: TaskTemplateRequest) =>
+    requestBlob('/tasks/import/template', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }),
 
   getExportCount: (filters: ExportFilters = {}) =>
     request<ExportCountResponse>(`/export/count${toQuery(sharedFilterQuery(filters))}`),

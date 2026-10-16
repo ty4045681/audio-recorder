@@ -6,6 +6,8 @@ cell leaves here exactly as the sheet holds it, id or label alike.
 A row is three slots. A slot the sheet never wrote is absent, so a row that stops
 before the quantity column is short; a slot that was written but holds nothing is a
 blank cell, which is the repeats problem, not a short row.
+
+The template is written here too, so the columns a person fills in are the ones this parse reads.
 """
 
 from __future__ import annotations
@@ -16,9 +18,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from unicodedata import east_asian_width
 
-from openpyxl import load_workbook
+from openpyxl import Workbook, load_workbook
 from openpyxl.cell.read_only import EmptyCell
+from openpyxl.styles import Font
+from openpyxl.utils import get_column_letter
+from openpyxl.worksheet.datavalidation import DataValidation
 
 from app.schemas.api import TaskImportResponse, TaskImportRow
 
@@ -26,6 +32,12 @@ XLSX_SUFFIX = ".xlsx"
 CSV_SUFFIX = ".csv"
 LEGACY_XLS_SUFFIX = ".xls"
 COLUMN_COUNT = 3
+
+TEMPLATE_SHEET = "Tasks"
+CATEGORY_SHEET = "Categories"
+VALIDATION_LAST_ROW = 500
+COLUMN_WIDTH_MIN = 12
+COLUMN_WIDTH_MAX = 40
 
 NO_FILE = "import_no_file"
 UNSUPPORTED_TYPE = "import_unsupported_type"
@@ -74,6 +86,45 @@ def parse_task_sheet(filename: str | None, data: bytes) -> TaskImportResponse:
     else:
         raise SheetImportError(UNSUPPORTED_TYPE)
     return _walk(rows, sheet)
+
+
+def build_task_template(headers: Sequence[str], categories: Sequence[str]) -> bytes:
+    """The workbook this parse accepts, written from the caller's own words."""
+    workbook = Workbook()
+    sheet = workbook.active
+    sheet.title = TEMPLATE_SHEET
+    for column, header in enumerate(headers, start=1):
+        cell = sheet.cell(row=1, column=column, value=header)
+        cell.font = Font(bold=True)
+        samples = categories if column == 1 else ()
+        sheet.column_dimensions[get_column_letter(column)].width = _column_width([header, *samples])
+
+    source = workbook.create_sheet(CATEGORY_SHEET)
+    for row, category in enumerate(categories, start=1):
+        source.cell(row=row, column=1, value=category)
+    source.sheet_state = "hidden"
+
+    validation = DataValidation(
+        type="list",
+        formula1=f"{CATEGORY_SHEET}!$A$1:$A${len(categories)}",
+        allow_blank=True,
+        showErrorMessage=True,
+    )
+    validation.sqref = f"A2:A{VALIDATION_LAST_ROW}"
+    sheet.add_data_validation(validation)
+
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    return buffer.getvalue()
+
+
+def _column_width(samples: Sequence[str]) -> int:
+    """A CJK glyph takes two units, so a short Chinese label does not clip."""
+    widest = max(
+        (sum(2 if east_asian_width(char) in "WF" else 1 for char in text) for text in samples),
+        default=0,
+    )
+    return min(max(widest + 2, COLUMN_WIDTH_MIN), COLUMN_WIDTH_MAX)
 
 
 def _xlsx_rows(data: bytes) -> tuple[list[list[Slot]], str]:

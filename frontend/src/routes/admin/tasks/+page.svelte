@@ -4,6 +4,8 @@
 	import {
 		AdminApiError,
 		adminApi,
+		TASK_TEMPLATE_FILENAME,
+		triggerDownload,
 		type CategoryConfig,
 		type ImportOutcome,
 		type TaskConfig,
@@ -208,6 +210,29 @@ type SkippedRow = { row: number; problems: string[] };
 		}
 	}
 
+	const TEMPLATE_HEADERS: MessageKey[] = [
+		'admin.tasks.import_column_category',
+		'admin.tasks.import_column_text',
+		'admin.tasks.import_column_quantity'
+	];
+
+	let downloadingTemplate = $state(false);
+
+	/** The server writes the file and learns none of these words. */
+	async function downloadTemplate() {
+		downloadingTemplate = true;
+		try {
+			const blob = await adminApi.downloadTaskTemplate({
+				headers: TEMPLATE_HEADERS.map((key) => $t(key)),
+				categories: categoryItems.map((item) => item.label)
+			});
+			triggerDownload(blob, TASK_TEMPLATE_FILENAME);
+		} catch (e) {
+			toast.error(readError(e, 'admin.error.import_template_failed'));
+		} finally {
+			downloadingTemplate = false;
+		}
+	}
 	function validationError(): MessageKey | null {
 		if (!title.trim()) return 'admin.tasks.need_title';
 		if (rows.some((row) => !row.category)) return 'admin.tasks.need_category';
@@ -398,6 +423,14 @@ type SkippedRow = { row: number; problems: string[] };
 					/>
 					<Button id="task-import" variant="outline" onclick={importSheet} disabled={importing}>
 						{importing ? $t('admin.tasks.importing') : $t('admin.tasks.import')}
+					</Button>
+					<Button
+						id="task-import-template"
+						variant="outline"
+						onclick={downloadTemplate}
+						disabled={downloadingTemplate}
+					>
+						{$t('admin.tasks.import_template')}
 					</Button>
 				</div>
 				{#if importOutcome}

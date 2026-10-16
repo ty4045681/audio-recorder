@@ -116,6 +116,11 @@ class TaskImportResponse(BaseModel):
     rows: list[TaskImportRow]
 
 
+class TaskTemplateRequest(BaseModel):
+    headers: list[str] = Field(min_length=3, max_length=3)
+    categories: list[str] = Field(min_length=1)
+
+
 class TaskWrite(BaseModel):
     title: str = Field(min_length=1)
     items: list[TaskItemIn] = Field(min_length=1)

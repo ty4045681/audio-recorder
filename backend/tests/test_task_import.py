@@ -5,13 +5,17 @@ from __future__ import annotations
 import io
 
 from fastapi.testclient import TestClient
-from openpyxl import Workbook
+from openpyxl import Workbook, load_workbook
+from openpyxl.utils import range_boundaries
 
 from app.core.settings import get_app_settings
 
 XLSX_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 XLS_TYPE = "application/vnd.ms-excel"
 CSV_TYPE = "text/csv"
+
+TEMPLATE_URL = "/api/v1/admin/tasks/import/template"
+TEMPLATE_HEADERS = ["Category", "Text", "Quantity"]
 
 
 def _auth(client: TestClient) -> dict[str, str]:
@@ -45,6 +49,21 @@ def _import(
         headers=headers,
         files={"file": (filename, data, content_type)},
     )
+
+
+def _template(client: TestClient, headers: dict[str, str], body: dict[str, object]):
+    return client.post(TEMPLATE_URL, headers=headers, json=body)
+
+
+def _validation_source(workbook, validation):
+    """The cells the validation formula names, as the list a picker would show."""
+    sheet_name, _, cells = validation.formula1.partition("!")
+    min_col, min_row, max_col, max_row = range_boundaries(cells)
+    return [
+        workbook[sheet_name].cell(row=row, column=column).value
+        for row in range(min_row, max_row + 1)
+        for column in range(min_col, max_col + 1)
+    ]
 
 
 def test_import_happy_path(client):
@@ -347,3 +366,72 @@ def test_import_is_repeatable_and_writes_nothing(client):
     assert first.status_code == 200 and second.status_code == 200
     assert first.json() == second.json()
     assert client.get("/api/v1/admin/tasks", headers=headers).json() == before
+
+
+def test_template_lays_out_the_headers_with_a_list_validation_over_the_categories(client):
+    headers = _auth(client)
+    categories = ["positive", "near_negative", "incomplete", "free_speech"]
+    res = _template(client, headers, {"headers": TEMPLATE_HEADERS, "categories": categories})
+    assert res.status_code == 200, res.text
+    assert res.headers["content-type"] == XLSX_TYPE
+    assert res.headers["content-disposition"] == 'attachment; filename="task-import-template.xlsx"'
+
+    workbook = load_workbook(io.BytesIO(res.content))
+    assert workbook.sheetnames == ["Tasks", "Categories"]
+    assert workbook["Categories"].sheet_state == "hidden"
+    sheet = workbook["Tasks"]
+    assert [cell.value for cell in sheet[1]] == TEMPLATE_HEADERS
+    assert sheet.max_row == 1
+    assert sheet["A1"].font.bold is True
+
+    validations = sheet.data_validations.dataValidation
+    assert len(validations) == 1
+    validation = validations[0]
+    assert validation.type == "list"
+    assert str(validation.sqref) == "A2:A500"
+    assert validation.formula1 == "Categories!$A$1:$A$4"
+    assert _validation_source(workbook, validation) == categories
+
+
+def test_template_round_trips_through_the_import(client):
+    headers = _auth(client)
+    comma = "near_negative, whispered"
+    long_label = "long-label-" + "x" * 260
+    categories = ["positive", comma, long_label]
+    res = _template(client, headers, {"headers": TEMPLATE_HEADERS, "categories": categories})
+    assert res.status_code == 200, res.text
+    data = res.content
+
+    workbook = load_workbook(io.BytesIO(data))
+    validation = workbook["Tasks"].data_validations.dataValidation[0]
+    assert validation.formula1 == "Categories!$A$1:$A$3"
+    assert _validation_source(workbook, validation) == categories
+
+    untouched = _import(client, headers, "template.xlsx", data)
+    assert untouched.status_code == 400
+    assert untouched.json() == {"detail": "import_empty"}
+
+    sheet = workbook["Tasks"]
+    sheet.append([comma, "Hey Eva", 2])
+    sheet.append([long_label, "Hey Ava", 1])
+    buffer = io.BytesIO()
+    workbook.save(buffer)
+    filled = _import(client, headers, "template.xlsx", buffer.getvalue())
+    assert filled.status_code == 200, filled.text
+    assert filled.json() == {
+        "sheet": "Tasks",
+        "header_skipped": True,
+        "total": 2,
+        "rows": [
+            {"row": 2, "category": comma, "text": "Hey Eva", "repeats": 2, "problems": []},
+            {"row": 3, "category": long_label, "text": "Hey Ava", "repeats": 1, "problems": []},
+        ],
+    }
+
+
+def test_template_needs_three_headers_and_at_least_one_category(client):
+    headers = _auth(client)
+    short = _template(client, headers, {"headers": ["Category", "Text"], "categories": ["x"]})
+    assert short.status_code == 422
+    empty = _template(client, headers, {"headers": TEMPLATE_HEADERS, "categories": []})
+    assert empty.status_code == 422

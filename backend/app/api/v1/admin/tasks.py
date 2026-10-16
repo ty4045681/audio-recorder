@@ -2,16 +2,25 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_admin
 from app.db.session import get_db
-from app.schemas.api import TaskDetail, TaskImportResponse, TaskListResponse, TaskWrite
+from app.schemas.api import (
+    TaskDetail,
+    TaskImportResponse,
+    TaskListResponse,
+    TaskTemplateRequest,
+    TaskWrite,
+)
 from app.services import sheet_import
 from app.services import tasks as tasks_svc
 
 router = APIRouter(prefix="/tasks", tags=["admin-tasks"])
+
+TEMPLATE_FILENAME = "task-import-template.xlsx"
+XLSX_MEDIA_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 _ERROR_STATUS = {
     "task_not_found": 404,
@@ -66,6 +75,18 @@ async def import_task(
         return sheet_import.parse_task_sheet(filename, data)
     except sheet_import.SheetImportError as exc:
         raise HTTPException(status_code=400, detail=exc.code) from exc
+
+
+@router.post("/import/template")
+def import_template(
+    body: TaskTemplateRequest,
+    _admin: Annotated[str, Depends(get_current_admin)],
+):
+    return Response(
+        content=sheet_import.build_task_template(body.headers, body.categories),
+        media_type=XLSX_MEDIA_TYPE,
+        headers={"Content-Disposition": f'attachment; filename="{TEMPLATE_FILENAME}"'},
+    )
 
 
 @router.get("/{task_id}", response_model=TaskDetail)
