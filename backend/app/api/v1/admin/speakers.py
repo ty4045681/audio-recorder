@@ -11,7 +11,7 @@ from app.core.security import get_current_admin
 from app.db import repository as repo
 from app.db.session import get_db
 from app.schemas.api import AdminSpeakerItem, AdminSpeakersResponse, SpeakerProgressItem
-from app.services import progress as progress_svc
+from app.services import tasks as tasks_svc
 
 router = APIRouter()
 
@@ -27,7 +27,7 @@ def list_speakers(
     speakers, total = repo.list_speakers(db, offset=offset, limit=limit, search=search)
     items: list[AdminSpeakerItem] = []
     for sp in speakers:
-        prog = progress_svc.get_speaker_progress(db, sp.id)
+        prog = tasks_svc.get_speaker_progress(db, sp.id)
         progress = {
             cat: SpeakerProgressItem(done=done, total=total)
             for cat, (done, total) in prog.items()

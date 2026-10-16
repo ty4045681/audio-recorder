@@ -1,10 +1,12 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { onMount } from 'svelte';
-  import { api, saveSession, type ConfigResponse } from '$lib/api/client';
+  import { api, saveSession, type ActiveTask, type ConfigResponse } from '$lib/api/client';
   import SpeakerForm from '$lib/components/SpeakerForm.svelte';
+  import { t } from '$lib/i18n';
 
   let config = $state<ConfigResponse | null>(null);
+  let activeTask = $state<ActiveTask | null>(null);
   let loading = $state(true);
   let submitting = $state(false);
   let error = $state('');
@@ -12,14 +14,18 @@
   let name = $state('');
   let gender = $state('male');
   let age = $state('26~35');
-  let env = $state('办公室');
-  let micDist = $state('中 (15-25cm)');
+  let env = $state('');
+  let micDist = $state('');
 
   onMount(async () => {
     try {
-      config = await api.getConfig();
+      const [cfg, task] = await Promise.all([api.getConfig(), api.getActiveTask()]);
+      config = cfg;
+      activeTask = task;
+      env = cfg.env_choices[0]?.value ?? '';
+      micDist = cfg.mic_dist_choices[0]?.value ?? '';
     } catch (e) {
-      error = e instanceof Error ? e.message : '加载配置失败';
+      error = e instanceof Error ? e.message : $t('record.form.load_failed');
     } finally {
       loading = false;
     }
@@ -33,7 +39,7 @@
     micDist: string;
   }) {
     if (!data.name) {
-      error = '姓名不能为空';
+      error = $t('record.form.name_required');
       return;
     }
     submitting = true;
@@ -56,7 +62,7 @@
       });
       await goto('/record/session');
     } catch (e) {
-      error = e instanceof Error ? e.message : '创建会话失败';
+      error = e instanceof Error ? e.message : $t('record.form.create_failed');
     } finally {
       submitting = false;
     }
@@ -64,8 +70,21 @@
 </script>
 
 {#if loading}
-  <p class="py-16 text-center text-sm text-studio-muted">加载中…</p>
+  <p class="py-16 text-center text-sm text-studio-muted">{$t('app.loading')}</p>
 {:else if config}
+  <div class="mx-auto mb-6 max-w-xl">
+    <div class="card-quiet">
+      <p class="section-label mb-1">{$t('record.task.eyebrow')}</p>
+      {#if activeTask}
+        <h2 class="font-serif text-lg font-medium text-studio-ink" dir="auto">{activeTask.title}</h2>
+        <p class="mt-1 text-sm text-studio-muted">
+          {$t('record.task.lines', { count: activeTask.items.length })}
+        </p>
+      {:else}
+        <p class="mt-1 text-sm text-studio-muted">{$t('record.task.none')}</p>
+      {/if}
+    </div>
+  </div>
   <SpeakerForm
     {config}
     bind:name
@@ -78,5 +97,5 @@
     onsubmit={handleSubmit}
   />
 {:else}
-  <p class="py-16 text-center text-sm text-red-700">{error || '无法加载配置'}</p>
+  <p class="py-16 text-center text-sm text-red-700">{error || $t('record.form.config_unavailable')}</p>
 {/if}

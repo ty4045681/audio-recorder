@@ -5,16 +5,16 @@
     AccordionItem,
     AccordionTrigger
   } from '$lib/components/ui/accordion/index.js';
+  import { t } from '$lib/i18n';
 
   interface Props {
-    legend: string;
     tips?: string;
   }
 
-  let { legend, tips = '' }: Props = $props();
+  let { tips = '' }: Props = $props();
 
-  function formatLegend(text: string): string {
-    return text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br/>');
+  function plainText(text: string): string {
+    return text.replace(/\*\*/g, '');
   }
 </script>
 
@@ -22,13 +22,13 @@
 <div class="lg:hidden">
   <Accordion type="single" class="rounded-2xl border border-studio-border bg-studio-surface px-4 shadow-panel">
     <AccordionItem value="guidelines" class="border-none">
-      <AccordionTrigger class="text-sm font-medium text-studio-ink">录音指南</AccordionTrigger>
+      <AccordionTrigger class="text-sm font-medium text-studio-ink">{$t('record.guide.mobile')}</AccordionTrigger>
       <AccordionContent>
         <div class="prose-studio pb-2 text-sm leading-relaxed">
-          {@html formatLegend(legend)}
+          <p class="whitespace-pre-line">{plainText($t('category.legend'))}</p>
           {#if tips}
             <hr class="my-3 border-studio-border" />
-            <p class="text-xs">{tips}</p>
+            <p class="text-xs" dir="auto">{tips}</p>
           {/if}
         </div>
       </AccordionContent>
@@ -38,12 +38,12 @@
 
 <!-- Desktop always visible -->
 <div class="card-quiet hidden lg:block">
-  <p class="section-label mb-1">Guide</p>
-  <h2 class="font-serif text-lg font-medium text-studio-ink">录音注意事项</h2>
+  <p class="section-label mb-1">{$t('record.guide.eyebrow')}</p>
+  <h2 class="font-serif text-lg font-medium text-studio-ink">{$t('record.guide.title')}</h2>
   <div class="prose-studio mt-4 max-w-none">
-    {@html formatLegend(legend)}
+    <p class="whitespace-pre-line">{plainText($t('category.legend'))}</p>
   </div>
   {#if tips}
-    <p class="mt-4 text-xs leading-relaxed text-studio-muted">{tips}</p>
+    <p class="mt-4 text-xs leading-relaxed text-studio-muted" dir="auto">{tips}</p>
   {/if}
 </div>

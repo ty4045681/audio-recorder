@@ -33,21 +33,6 @@ CSV_HEADERS = [
     "时长(s)", "峰值dBFS", "RMS_dBFS",
 ]
 
-CATEGORY_LABELS = {
-    "positive": "正样本（完整唤醒词）",
-    "near_negative": "近音负样本   ",
-    "incomplete": "不完整唤醒   ",
-    "free_speech": "自由说话     ",
-}
-
-CATEGORY_LEGEND = """
-**四个类别说明：**
-- **正样本（完整唤醒词）**：完整、标准地说出唤醒词 "Hey Eva"，是模型要识别的目标。
-- **近音负样本**：与唤醒词发音接近但**不应该**触发的短语（如 "Hey Ava" / "Hey Eve"），用来测模型抗误唤醒能力。
-- **不完整唤醒**：唤醒词的一部分（如只说 "Hey" 或只说 "Eva"），不应该触发唤醒。
-- **自由说话**：连续说约 5 秒、内容中**不包含**唤醒词，模拟日常对话场景，评估误唤醒率。
-"""
-
 
 @lru_cache
 def load_config(path: Path | None = None) -> dict[str, Any]:
@@ -66,6 +51,4 @@ def get_settings() -> dict[str, Any]:
         "augmentations": cfg["augmentations"],
         "quality_check": cfg["quality_check"],
         "history_limit": int(cfg["ui"]["history_limit"]),
-        "category_labels": CATEGORY_LABELS,
-        "category_legend": CATEGORY_LEGEND.strip(),
     }

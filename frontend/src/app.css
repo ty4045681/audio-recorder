@@ -166,7 +166,7 @@
   }
 
   .recorder-sticky {
-    @apply fixed bottom-0 left-0 right-0 z-40 border-t border-studio-border bg-studio-surface/95 px-4 pt-4 pb-4 shadow-panel backdrop-blur-md lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none;
+    @apply fixed inset-x-0 bottom-0 z-40 border-t border-studio-border bg-studio-surface/95 px-4 pt-4 pb-4 shadow-panel backdrop-blur-md lg:static lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none lg:backdrop-blur-none;
   }
 
   @media not all and (min-width: 1024px) {

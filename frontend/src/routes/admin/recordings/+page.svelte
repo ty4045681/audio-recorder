@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { page } from '$app/stores';
 	import { adminApi, fetchAudioBlobUrl, type AdminRecordingItem } from '$lib/api/admin';
+	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
@@ -15,6 +16,8 @@
 		TableHeader,
 		TableRow
 	} from '$lib/components/ui/table/index.js';
+
+	const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
 
 	let items = $state<AdminRecordingItem[]>([]);
 	let total = $state(0);
@@ -32,12 +35,11 @@
 	let dateFrom = $state('');
 	let dateTo = $state('');
 
-	const categoryItems = [
-		{ value: 'positive', label: '正样本' },
-		{ value: 'near_negative', label: '近音负样本' },
-		{ value: 'incomplete', label: '不完整' },
-		{ value: 'free_speech', label: '自由说话' }
-	];
+	const categoryItems = $derived(
+		CATEGORY_IDS.map((id) => ({ value: id, label: $t(`category.${id}` as MessageKey) }))
+	);
+
+	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
 	async function load() {
 		loading = true;
@@ -84,23 +86,31 @@
 	}
 </script>
 
-<svelte:head><title>录音检索</title></svelte:head>
+<svelte:head><title>{$t('admin.recordings.title')}</title></svelte:head>
 
 <div class="space-y-4">
-	<h1 class="text-2xl font-semibold">录音检索</h1>
+	<h1 class="text-2xl font-semibold">{$t('admin.recordings.title')}</h1>
 
 	<Card.Card>
 		<Card.CardContent class="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">
-			<Select bind:value={category} items={categoryItems} placeholder="全部类别" />
-			<Input bind:value={speakerId} placeholder="说话人 ID" type="number" />
-			<Input bind:value={wakeWord} placeholder="唤醒词" />
+			<Select
+				bind:value={category}
+				items={categoryItems}
+				placeholder={$t('admin.common.all_categories')}
+			/>
+			<Input
+				bind:value={speakerId}
+				placeholder={$t('admin.common.speaker_id')}
+				type="number"
+			/>
+			<Input bind:value={wakeWord} placeholder={$t('admin.recordings.wake_word')} />
 			<Input bind:value={dateFrom} type="date" />
 			<Input bind:value={dateTo} type="date" />
 			<label class="flex items-center gap-2 text-sm">
 				<input type="checkbox" bind:checked={originalsOnly} />
-				仅原始
+				{$t('admin.recordings.originals_only')}
 			</label>
-			<Button onclick={() => { offset = 0; load(); }}>筛选</Button>
+			<Button onclick={() => { offset = 0; load(); }}>{$t('admin.recordings.filter')}</Button>
 		</Card.CardContent>
 	</Card.Card>
 
@@ -111,18 +121,18 @@
 	<Card.Card>
 		<Card.CardContent class="pt-6">
 			{#if loading}
-				<p class="text-muted-foreground text-sm">加载中…</p>
+				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>时间</TableHead>
-							<TableHead>说话人</TableHead>
-							<TableHead>类别</TableHead>
-							<TableHead>词条</TableHead>
-							<TableHead>类型</TableHead>
-							<TableHead>时长</TableHead>
-							<TableHead>峰值</TableHead>
+							<TableHead>{$t('admin.col.time')}</TableHead>
+							<TableHead>{$t('admin.col.speaker')}</TableHead>
+							<TableHead>{$t('admin.col.category')}</TableHead>
+							<TableHead>{$t('admin.col.word')}</TableHead>
+							<TableHead>{$t('admin.col.type')}</TableHead>
+							<TableHead>{$t('admin.col.duration')}</TableHead>
+							<TableHead>{$t('admin.col.peak')}</TableHead>
 							<TableHead></TableHead>
 						</TableRow>
 					</TableHeader>
@@ -131,18 +141,18 @@
 							<TableRow>
 								<TableCell class="text-xs">{rec.recorded_at.slice(0, 16)}</TableCell>
 								<TableCell>{rec.speaker_name}</TableCell>
-								<TableCell>{rec.category}</TableCell>
-								<TableCell>{rec.wake_word}</TableCell>
+								<TableCell>{catLabel(rec.category)}</TableCell>
+								<TableCell dir="auto">{rec.wake_word}</TableCell>
 								<TableCell>
 									<Badge variant={rec.is_original ? 'default' : 'secondary'}>
-										{rec.is_original ? '原始' : rec.aug_type}
+										{rec.is_original ? $t('admin.common.original') : rec.aug_type}
 									</Badge>
 								</TableCell>
 								<TableCell>{rec.duration.toFixed(2)}s</TableCell>
 								<TableCell>{rec.peak_dbfs.toFixed(1)}</TableCell>
 								<TableCell>
 									<Button size="sm" variant="outline" onclick={() => play(rec)}>
-										{playingId === rec.id ? '播放中' : '试听'}
+										{playingId === rec.id ? $t('admin.common.playing') : $t('admin.common.play')}
 									</Button>
 								</TableCell>
 							</TableRow>
@@ -152,9 +162,11 @@
 				<div class="mt-4 flex items-center justify-between text-sm">
 					<span class="text-muted-foreground">{offset + 1}–{Math.min(offset + limit, total)} / {total}</span>
 					<div class="flex gap-2">
-						<Button variant="outline" size="sm" disabled={offset === 0} onclick={prevPage}>上一页</Button>
+						<Button variant="outline" size="sm" disabled={offset === 0} onclick={prevPage}>
+							{$t('admin.recordings.prev')}
+						</Button>
 						<Button variant="outline" size="sm" disabled={offset + limit >= total} onclick={nextPage}>
-							下一页
+							{$t('admin.recordings.next')}
 						</Button>
 					</div>
 				</div>

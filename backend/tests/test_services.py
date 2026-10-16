@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import datetime
 
 import numpy as np
 import pytest
@@ -9,14 +10,14 @@ from sqlalchemy.pool import StaticPool
 
 from app.core.config import CSV_HEADERS
 from app.core import export as export_svc
-from app.db.models import Base
+from app.db.models import Base, TASK_PUBLISHED
 from app.db import repository as repo
 from app.augmentation import librosa as librosa_aug
 from app.augmentation import planner as aug_planner
 from app.services import augmentation as aug
-from app.services import progress as progress_svc
 from app.services import quality as qc
 from app.services import recording as recording_svc
+from app.services import tasks as tasks_svc
 
 
 @pytest.fixture
@@ -57,7 +58,11 @@ def test_quality_check_rejects_silence():
     y = np.zeros(16000, dtype=np.float32)
     ok, errors, _ = qc.quality_check(y, "positive")
     assert not ok
-    assert len(errors) >= 1
+    assert [issue.model_dump() for issue in errors] == [
+        {"code": "qc.peak_too_low", "params": {"peak": pytest.approx(-240.0), "min": -20.0}},
+        {"code": "qc.rms_too_low", "params": {"rms": pytest.approx(-240.0), "min": -45.0}},
+        {"code": "qc.too_much_silence", "params": {"ratio": 0.0, "min": 0.2}},
+    ]
 
 
 def test_quality_check_accepts_tone():
@@ -77,16 +82,44 @@ def test_plan_augmentations_free_speech_empty():
     assert aug.plan_augmentations("free_speech") == []
 
 
-def test_progress_empty_speaker(db, speaker):
-    p = progress_svc.get_speaker_progress(db, speaker.id)
-    assert p["positive"][0] == 0
-    assert p["positive"][1] > 0
+def _publish_task(db, items: list[repo.TaskItemSpec]):
+    task = repo.create_task(db, title="Seeded", items=items)
+    task.status = TASK_PUBLISHED
+    task.published_at = datetime.utcnow()
+    db.commit()
+    return task
 
 
-def test_select_next_item(db, speaker):
-    cat, text, sample = progress_svc.select_next_item(db, speaker.id)
-    assert cat == "positive"
-    assert text == "Hey Eva"
+def test_progress_without_a_published_task(db, speaker):
+    assert tasks_svc.get_speaker_progress(db, speaker.id) == {}
+    item = tasks_svc.select_next_item(db, speaker.id)
+    assert (item.task_item_id, item.task_title, item.complete_reason) == (None, "", "no_task")
+
+
+def test_progress_and_next_follow_the_published_task(db, speaker):
+    task = _publish_task(
+        db,
+        [
+            repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=2),
+            repo.TaskItemSpec(category="free_speech", text="Talk", repeats=1),
+        ],
+    )
+    items = repo.task_items(db, task.id)
+
+    assert tasks_svc.get_speaker_progress(db, speaker.id) == {
+        "positive": (0, 2),
+        "free_speech": (0, 1),
+    }
+    chosen = tasks_svc.select_next_item(db, speaker.id)
+    assert (
+        chosen.task_item_id,
+        chosen.task_title,
+        chosen.category,
+        chosen.text,
+        chosen.repeats,
+        chosen.done,
+        chosen.complete_reason,
+    ) == (items[0].id, "Seeded", "positive", "Hey Eva", 2, 0, None)
 
 
 def _wav_bytes(y: np.ndarray) -> bytes:
@@ -104,7 +137,21 @@ def test_submit_record_qc_fail(db, speaker):
         db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
     )
     assert not result.success
+    assert result.code == "record.error.qc_failed"
     assert result.errors
+
+
+def test_an_over_loud_take_returns_qc_clipping_with_the_measured_level(db, speaker):
+    y = _tone(duration=1.2, amp=1.0)
+    result = recording_svc.submit_record(
+        db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+    )
+    assert not result.success
+    assert result.code == "record.error.qc_failed"
+    assert [issue.model_dump() for issue in result.errors] == [
+        {"code": "qc.clipping", "params": {"peak": pytest.approx(0.0, abs=0.05), "max": -0.1}}
+    ]
+
 
 
 def test_find_or_create_speaker_dedup(db):
@@ -211,20 +258,29 @@ def test_apply_transforms_order(monkeypatch):
     assert len(out) > 0
 
 
-def test_get_original_counts(db, speaker, tmp_path, monkeypatch):
+def test_task_item_counts_and_done_clamp(db, speaker, tmp_path, monkeypatch):
     record_dir = tmp_path / "record_data"
     monkeypatch.setattr(recording_svc, "RECORD_DATA_DIR", record_dir)
     monkeypatch.setattr(recording_svc, "PROJECT_ROOT", tmp_path)
+    task = _publish_task(
+        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=1)]
+    )
+    item_id = repo.task_items(db, task.id)[0].id
 
     y = _tone(duration=1.2, amp=0.3)
     for _ in range(2):
         result = recording_svc.submit_record(
-            db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+            db,
+            speaker,
+            audio_data=_wav_bytes(y),
+            category="positive",
+            wake_word="Hey Eva",
+            task_item_id=item_id,
         )
         assert result.success
 
-    counts = repo.get_original_counts(db, speaker.id)
-    assert counts["positive"]["Hey Eva"] == 2
+    assert repo.task_item_original_counts(db, task_id=task.id) == [(item_id, speaker.id, 2)]
+    assert tasks_svc.item_done_map(db, speaker.id, repo.task_items(db, task.id)) == {item_id: 1}
 
 
 def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
@@ -235,18 +291,34 @@ def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
     expected_aug = len(aug_planner.plan_all_augmentations("positive"))
     assert expected_aug == 58
 
+    task = _publish_task(
+        db, [repo.TaskItemSpec(category="positive", text="Hey Eva", repeats=5)]
+    )
+    item_id = repo.task_items(db, task.id)[0].id
+
     y = _tone(duration=1.2, amp=0.3)
     result = recording_svc.submit_record(
-        db, speaker, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+        db,
+        speaker,
+        audio_data=_wav_bytes(y),
+        category="positive",
+        wake_word="Hey Eva",
+        task_item_id=item_id,
     )
-    assert result.success, result.message
+    assert result.success, result.code
+    assert result.code == "record.success.saved"
+    assert result.group_id is not None
+    assert result.params == {
+        "group_id": result.group_id,
+        "duration": pytest.approx(1.2, abs=0.05),
+        "aug_count": expected_aug,
+    }
     assert result.aug_count == expected_aug
 
     aug_files = list(record_dir.rglob("aug__*.wav"))
     assert len(aug_files) == expected_aug
 
-    p = progress_svc.get_speaker_progress(db, speaker.id)
-    assert p["positive"][0] == 1
+    assert tasks_svc.get_speaker_progress(db, speaker.id)["positive"] == (1, 5)
 
     sp2 = repo.create_speaker(
         db, name="Bob", gender="male", age="18~25", env="家中", mic_dist="近 (<10cm)"
@@ -260,7 +332,12 @@ def test_submit_record_success_and_progress(db, speaker, tmp_path, monkeypatch):
 
     monkeypatch.setattr(recording_svc.repo, "insert_recording", fail_insert)
     result2 = recording_svc.submit_record(
-        db, sp2, audio_data=_wav_bytes(y), category="positive", wake_word="Hey Eva"
+        db,
+        sp2,
+        audio_data=_wav_bytes(y),
+        category="positive",
+        wake_word="Hey Eva",
+        task_item_id=item_id,
     )
     assert not result2.success
     monkeypatch.setattr(recording_svc.repo, "insert_recording", original_insert)

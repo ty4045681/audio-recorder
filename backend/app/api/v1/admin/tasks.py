@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.security import get_current_admin
+from app.db.session import get_db
+from app.schemas.api import TaskDetail, TaskListResponse, TaskWrite
+from app.services import tasks as tasks_svc
+
+router = APIRouter(prefix="/tasks", tags=["admin-tasks"])
+
+_ERROR_STATUS = {
+    "task_not_found": 404,
+    "task_not_draft": 409,
+    "task_requires_items": 409,
+    "publish_busy": 409,
+    "unknown_category": 422,
+    "empty_item_text": 422,
+}
+
+
+def _http_error(exc: tasks_svc.TaskError) -> HTTPException:
+    return HTTPException(status_code=_ERROR_STATUS.get(exc.code, 400), detail=exc.code)
+
+
+@router.get("", response_model=TaskListResponse)
+def list_tasks(
+    _admin: Annotated[str, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+):
+    return TaskListResponse(items=tasks_svc.list_task_summaries(db))
+
+
+@router.post("", response_model=TaskDetail, status_code=201)
+def create_task(
+    body: TaskWrite,
+    _admin: Annotated[str, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+):
+    try:
+        return tasks_svc.create_task(db, title=body.title, items=body.items)
+    except tasks_svc.TaskError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.get("/{task_id}", response_model=TaskDetail)
+def get_task(
+    task_id: int,
+    _admin: Annotated[str, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+):
+    try:
+        return tasks_svc.get_task_detail(db, task_id)
+    except tasks_svc.TaskError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.put("/{task_id}", response_model=TaskDetail)
+def update_task(
+    task_id: int,
+    body: TaskWrite,
+    _admin: Annotated[str, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+):
+    try:
+        return tasks_svc.update_task(db, task_id, title=body.title, items=body.items)
+    except tasks_svc.TaskError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.delete("/{task_id}", status_code=204)
+def delete_task(
+    task_id: int,
+    _admin: Annotated[str, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+):
+    try:
+        tasks_svc.delete_task(db, task_id)
+    except tasks_svc.TaskError as exc:
+        raise _http_error(exc) from exc
+
+
+@router.post("/{task_id}/publish", response_model=TaskDetail)
+def publish_task(
+    task_id: int,
+    _admin: Annotated[str, Depends(get_current_admin)],
+    db: Session = Depends(get_db),
+):
+    try:
+        return tasks_svc.publish_task(db, task_id)
+    except tasks_svc.TaskError as exc:
+        raise _http_error(exc) from exc

@@ -6,20 +6,22 @@ from pydantic import BaseModel, Field
 class CategoryProgress(BaseModel):
     done: int
     total: int
-    label: str
 
 
 class ProgressResponse(BaseModel):
     categories: dict[str, CategoryProgress]
-    progress_text: str
 
 
 class TaskResponse(BaseModel):
-    category: str | None
-    category_label: str
-    wake_word: str
+    task_item_id: int | None = None
+    task_title: str = ""
+    category: str | None = None
+    text: str = ""
+    repeats: int = 0
+    done: int = 0
     sample_audio_url: str | None = None
     completed: bool = False
+    complete_reason: str | None = None
 
 
 class HistoryItem(BaseModel):
@@ -50,28 +52,90 @@ class SessionResponse(BaseModel):
     env: str
     mic_dist: str
     progress: ProgressResponse
-    first_task: TaskResponse
+
+
+class QcIssue(BaseModel):
+    code: str
+    params: dict[str, float] = {}
 
 
 class RecordingSubmitResponse(BaseModel):
     success: bool
-    message: str
-    errors: list[str] = []
+    code: str
+    params: dict[str, str | float | int] = {}
+    errors: list[QcIssue] = []
     group_id: str | None = None
     aug_count: int = 0
 
 
+class ChoiceOption(BaseModel):
+    value: str
+    key: str
+
+
 class ConfigResponse(BaseModel):
-    categories: dict
-    category_labels: dict[str, str]
-    category_legend: str
     quality_check: dict
     sample_rate: int
     history_limit: int
-    gender_choices: list[str]
-    age_choices: list[str]
-    env_choices: list[str]
-    mic_dist_choices: list[str]
+    category_ids: list[str]
+    gender_choices: list[ChoiceOption]
+    age_choices: list[ChoiceOption]
+    env_choices: list[ChoiceOption]
+    mic_dist_choices: list[ChoiceOption]
+
+
+class TaskItemIn(BaseModel):
+    category: str = Field(min_length=1)
+    text: str = Field(min_length=1)
+    repeats: int = Field(ge=1)
+    sample_audio: str | None = None
+
+
+class TaskItemOut(BaseModel):
+    id: int
+    position: int
+    category: str
+    text: str
+    repeats: int
+    sample_audio: str | None = None
+
+
+class TaskWrite(BaseModel):
+    title: str = Field(min_length=1)
+    items: list[TaskItemIn] = Field(min_length=1)
+
+
+class TaskSummary(BaseModel):
+    id: int
+    title: str
+    status: str
+    created_at: str
+    published_at: str | None
+    item_count: int
+    total_repeats: int
+    completed_repeats: int
+
+
+class TaskDetail(TaskSummary):
+    items: list[TaskItemOut]
+
+
+class TaskListResponse(BaseModel):
+    items: list[TaskSummary]
+
+
+class ActiveTaskItem(BaseModel):
+    id: int
+    position: int
+    category: str
+    text: str
+    repeats: int
+
+
+class ActiveTaskResponse(BaseModel):
+    id: int
+    title: str
+    items: list[ActiveTaskItem]
 
 
 class AdminLoginRequest(BaseModel):
@@ -81,6 +145,11 @@ class AdminLoginRequest(BaseModel):
 class AdminTokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
+
+
+class AdminTicketResponse(BaseModel):
+    ticket: str
+    expires_in: int
 
 
 class SpeakerProgressItem(BaseModel):

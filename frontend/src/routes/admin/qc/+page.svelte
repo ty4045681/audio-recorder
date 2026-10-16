@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { BarChart } from 'layerchart';
 	import { adminApi, fetchAudioBlobUrl, type AdminStatsResponse } from '$lib/api/admin';
+	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Chart from '$lib/components/ui/chart/index.js';
@@ -19,24 +20,26 @@
 	let loading = $state(true);
 	let audioSrc = $state<string | null>(null);
 
-	const valueChartConfig = {
-		value: { label: '数量', color: 'hsl(168 55% 27%)' }
-	} satisfies Chart.ChartConfig;
+	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
-	const valueSeries = [
+	const valueChartConfig = $derived({
+		value: { label: $t('admin.chart.count'), color: 'hsl(168 55% 27%)' }
+	} satisfies Chart.ChartConfig);
+
+	const valueSeries = $derived([
 		{
 			key: 'value',
 			label: valueChartConfig.value.label,
 			color: valueChartConfig.value.color
 		}
-	];
+	]);
 
 	onMount(async () => {
 		loading = true;
 		try {
 			stats = await adminApi.getStats();
 		} catch (e) {
-			error = e instanceof Error ? e.message : '加载失败';
+			error = e instanceof Error ? e.message : $t('admin.common.load_failed');
 		} finally {
 			loading = false;
 		}
@@ -69,19 +72,21 @@
 	}
 </script>
 
-<svelte:head><title>QC 分析</title></svelte:head>
+<svelte:head><title>{$t('admin.qc.title')}</title></svelte:head>
 
 <div class="space-y-4">
-	<h1 class="text-2xl font-semibold">QC 分析</h1>
+	<h1 class="text-2xl font-semibold">{$t('admin.qc.title')}</h1>
 
 	{#if loading}
-		<p class="text-muted-foreground text-sm">加载中…</p>
+		<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 	{:else if error}
 		<p class="text-destructive text-sm">{error}</p>
 	{:else if stats}
 		<div class="grid gap-4 lg:grid-cols-3">
 			<Card.Card>
-				<Card.CardHeader><Card.CardTitle class="text-base">时长分布</Card.CardTitle></Card.CardHeader>
+				<Card.CardHeader>
+					<Card.CardTitle class="text-base">{$t('admin.chart.duration_hist')}</Card.CardTitle>
+				</Card.CardHeader>
 				<Card.CardContent class="h-56">
 					<Chart.Container config={valueChartConfig} class="aspect-auto h-full min-h-[180px] w-full">
 						<BarChart data={durationData} x="label" axis="x" series={valueSeries}>
@@ -93,7 +98,9 @@
 				</Card.CardContent>
 			</Card.Card>
 			<Card.Card>
-				<Card.CardHeader><Card.CardTitle class="text-base">峰值 dBFS</Card.CardTitle></Card.CardHeader>
+				<Card.CardHeader>
+					<Card.CardTitle class="text-base">{$t('admin.qc.peak_hist')}</Card.CardTitle>
+				</Card.CardHeader>
 				<Card.CardContent class="h-56">
 					<Chart.Container config={valueChartConfig} class="aspect-auto h-full min-h-[180px] w-full">
 						<BarChart data={peakData} x="label" axis="x" series={valueSeries}>
@@ -105,7 +112,9 @@
 				</Card.CardContent>
 			</Card.Card>
 			<Card.Card>
-				<Card.CardHeader><Card.CardTitle class="text-base">RMS dBFS</Card.CardTitle></Card.CardHeader>
+				<Card.CardHeader>
+					<Card.CardTitle class="text-base">RMS dBFS</Card.CardTitle>
+				</Card.CardHeader>
 				<Card.CardContent class="h-56">
 					<Chart.Container config={valueChartConfig} class="aspect-auto h-full min-h-[180px] w-full">
 						<BarChart data={rmsData} x="label" axis="x" series={valueSeries}>
@@ -120,12 +129,14 @@
 
 		<Card.Card>
 			<Card.CardHeader>
-				<Card.CardTitle class="text-base">QC 阈值</Card.CardTitle>
+				<Card.CardTitle class="text-base">{$t('admin.qc.thresholds')}</Card.CardTitle>
 			</Card.CardHeader>
 			<Card.CardContent class="text-sm">
-				<p>峰值上限: {stats.qc.quality_check.peak_dbfs_max} dBFS</p>
-				<p>RMS 下限: {stats.qc.quality_check.rms_dbfs_min} dBFS</p>
-				<p class="text-muted-foreground mt-2">原始录音总数: {stats.qc.total_originals}</p>
+				<p>{$t('admin.qc.peak_max', { value: stats.qc.quality_check.max_peak_dbfs })}</p>
+				<p>{$t('admin.qc.rms_min', { value: stats.qc.quality_check.min_rms_dbfs })}</p>
+				<p class="text-muted-foreground mt-2">
+					{$t('admin.qc.originals_total', { total: stats.qc.total_originals })}
+				</p>
 			</Card.CardContent>
 		</Card.Card>
 
@@ -135,18 +146,18 @@
 
 		<Card.Card>
 			<Card.CardHeader>
-				<Card.CardTitle class="text-base">边界样本</Card.CardTitle>
-				<Card.CardDescription>接近 QC 阈值的录音（最多 100 条）</Card.CardDescription>
+				<Card.CardTitle class="text-base">{$t('admin.qc.boundary')}</Card.CardTitle>
+				<Card.CardDescription>{$t('admin.qc.boundary_hint')}</Card.CardDescription>
 			</Card.CardHeader>
 			<Card.CardContent>
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>时间</TableHead>
-							<TableHead>类别</TableHead>
-							<TableHead>词条</TableHead>
-							<TableHead>时长</TableHead>
-							<TableHead>峰值</TableHead>
+							<TableHead>{$t('admin.col.time')}</TableHead>
+							<TableHead>{$t('admin.col.category')}</TableHead>
+							<TableHead>{$t('admin.col.word')}</TableHead>
+							<TableHead>{$t('admin.col.duration')}</TableHead>
+							<TableHead>{$t('admin.col.peak')}</TableHead>
 							<TableHead>RMS</TableHead>
 							<TableHead></TableHead>
 						</TableRow>
@@ -155,13 +166,15 @@
 						{#each stats.qc.boundary_samples as row}
 							<TableRow>
 								<TableCell class="text-xs">{row.recorded_at.slice(0, 16)}</TableCell>
-								<TableCell>{row.category}</TableCell>
-								<TableCell>{row.wake_word}</TableCell>
+								<TableCell>{catLabel(row.category)}</TableCell>
+								<TableCell dir="auto">{row.wake_word}</TableCell>
 								<TableCell>{row.duration.toFixed(2)}s</TableCell>
 								<TableCell>{row.peak_dbfs.toFixed(1)}</TableCell>
 								<TableCell>{row.rms_dbfs.toFixed(1)}</TableCell>
 								<TableCell>
-									<Button size="sm" variant="outline" onclick={() => preview(row.id)}>试听</Button>
+									<Button size="sm" variant="outline" onclick={() => preview(row.id)}>
+										{$t('admin.common.play')}
+									</Button>
 								</TableCell>
 							</TableRow>
 						{/each}

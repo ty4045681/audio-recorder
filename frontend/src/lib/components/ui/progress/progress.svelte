@@ -20,6 +20,6 @@
 >
 	<div
 		class="bg-primary h-full w-full flex-1 transition-all"
-		style={`transform: translateX(-${100 - (100 * (value ?? 0)) / (max ?? 1)}%)`}
+		style={`margin-inline-start: ${Math.min(100, Math.max(0, 100 - (100 * (value ?? 0)) / (max ?? 1)))}%`}
 	></div>
 </ProgressPrimitive.Root>

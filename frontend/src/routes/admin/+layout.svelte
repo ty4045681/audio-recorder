@@ -3,16 +3,18 @@
 	import { clearAdminToken } from '$lib/stores/auth';
 	import { goto } from '$app/navigation';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import { t, type MessageKey } from '$lib/i18n';
 
 	let { children } = $props();
 
-	const nav = [
-		{ href: '/admin', label: 'Dashboard' },
-		{ href: '/admin/speakers', label: '说话人' },
-		{ href: '/admin/recordings', label: '录音' },
-		{ href: '/admin/export', label: '导出' },
-		{ href: '/admin/config', label: '配置' },
-		{ href: '/admin/qc', label: 'QC 分析' }
+	const nav: { href: string; key: MessageKey }[] = [
+		{ href: '/admin', key: 'admin.nav.dashboard' },
+		{ href: '/admin/speakers', key: 'admin.nav.speakers' },
+		{ href: '/admin/recordings', key: 'admin.nav.recordings' },
+		{ href: '/admin/tasks', key: 'admin.nav.tasks' },
+		{ href: '/admin/export', key: 'admin.nav.export' },
+		{ href: '/admin/config', key: 'admin.nav.config' },
+		{ href: '/admin/qc', key: 'admin.nav.qc' }
 	];
 
 	const isLogin = $derived($page.url.pathname === '/admin/login');
@@ -27,10 +29,10 @@
 	{@render children()}
 {:else}
 	<div class="flex min-h-screen bg-muted/30">
-		<aside class="bg-card w-56 shrink-0 border-r p-4">
+		<aside class="bg-card w-56 shrink-0 border-e p-4">
 			<div class="mb-8">
-				<p class="text-lg font-semibold">KWS Admin</p>
-				<p class="text-muted-foreground text-xs">管理控制台</p>
+				<p class="text-lg font-semibold">{$t('admin.brand')}</p>
+				<p class="text-muted-foreground text-xs">{$t('admin.title')}</p>
 			</div>
 			<nav class="space-y-1">
 				{#each nav as item}
@@ -40,12 +42,14 @@
 							? 'bg-accent font-medium'
 							: ''}"
 					>
-						{item.label}
+						{$t(item.key)}
 					</a>
 				{/each}
 			</nav>
 			<div class="mt-8">
-				<Button variant="outline" size="sm" class="w-full" onclick={logout}>退出登录</Button>
+				<Button variant="outline" size="sm" class="w-full" onclick={logout}>
+					{$t('admin.logout')}
+				</Button>
 			</div>
 		</aside>
 		<main class="flex-1 overflow-auto p-6">

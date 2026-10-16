@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { adminApi, type AdminSpeakerItem } from '$lib/api/admin';
+	import { api, type Choice } from '$lib/api/client';
+	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import {
@@ -18,12 +20,19 @@
 	let loading = $state(true);
 
 	const catKeys = ['positive', 'near_negative', 'incomplete', 'free_speech'];
-	const catLabels: Record<string, string> = {
-		positive: '正样本',
-		near_negative: '近音',
-		incomplete: '不完整',
-		free_speech: '自由说'
-	};
+	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
+
+	const choices = $state<{ gender: Choice[]; age: Choice[]; env: Choice[]; mic_dist: Choice[] }>({
+		gender: [],
+		age: [],
+		env: [],
+		mic_dist: []
+	});
+
+	function choiceLabel(list: Choice[], value: string): string {
+		const hit = list.find((c) => c.value === value);
+		return hit ? $t(hit.key) : value;
+	}
 
 	async function load() {
 		loading = true;
@@ -39,25 +48,37 @@
 		}
 	}
 
-	onMount(load);
+	onMount(async () => {
+		const config = await api.getConfig();
+		choices.gender = config.gender_choices;
+		choices.age = config.age_choices;
+		choices.env = config.env_choices;
+		choices.mic_dist = config.mic_dist_choices;
+		await load();
+	});
 </script>
 
-<svelte:head><title>说话人</title></svelte:head>
+<svelte:head><title>{$t('admin.speakers.title')}</title></svelte:head>
 
 <div class="space-y-4">
 	<div class="flex items-center justify-between">
-		<h1 class="text-2xl font-semibold">说话人</h1>
-		<p class="text-muted-foreground text-sm">共 {total} 人</p>
+		<h1 class="text-2xl font-semibold">{$t('admin.speakers.title')}</h1>
+		<p class="text-muted-foreground text-sm">{$t('admin.speakers.count', { total })}</p>
 	</div>
 
 	<Card.Card>
 		<Card.CardContent class="flex gap-2 pt-6">
-			<Input bind:value={search} placeholder="搜索姓名…" class="max-w-xs" />
+			<Input
+				bind:value={search}
+				placeholder={$t('admin.speakers.search_placeholder')}
+				dir="auto"
+				class="max-w-xs"
+			/>
 			<button
 				class="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-4 py-2 text-sm"
 				onclick={load}
 			>
-				搜索
+				{$t('admin.speakers.search')}
 			</button>
 		</Card.CardContent>
 	</Card.Card>
@@ -65,19 +86,19 @@
 	<Card.Card>
 		<Card.CardContent class="pt-6">
 			{#if loading}
-				<p class="text-muted-foreground text-sm">加载中…</p>
+				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}
 				<Table>
 					<TableHeader>
 						<TableRow>
-							<TableHead>姓名</TableHead>
-							<TableHead>性别</TableHead>
-							<TableHead>年龄</TableHead>
-							<TableHead>环境</TableHead>
+							<TableHead>{$t('admin.speakers.col_name')}</TableHead>
+							<TableHead>{$t('admin.speakers.col_gender')}</TableHead>
+							<TableHead>{$t('admin.speakers.col_age')}</TableHead>
+							<TableHead>{$t('admin.speakers.col_env')}</TableHead>
 							{#each catKeys as cat}
-								<TableHead>{catLabels[cat]}</TableHead>
+								<TableHead>{catLabel(cat)}</TableHead>
 							{/each}
-							<TableHead>最近录音</TableHead>
+							<TableHead>{$t('admin.speakers.col_last')}</TableHead>
 						</TableRow>
 					</TableHeader>
 					<TableBody>
@@ -88,9 +109,9 @@
 										{sp.name}
 									</a>
 								</TableCell>
-								<TableCell>{sp.gender}</TableCell>
-								<TableCell>{sp.age}</TableCell>
-								<TableCell>{sp.env}</TableCell>
+								<TableCell>{choiceLabel(choices.gender, sp.gender)}</TableCell>
+								<TableCell>{choiceLabel(choices.age, sp.age)}</TableCell>
+								<TableCell>{choiceLabel(choices.env, sp.env)}</TableCell>
 								{#each catKeys as cat}
 									<TableCell>
 										{sp.progress[cat]?.done ?? 0}/{sp.progress[cat]?.total ?? 0}

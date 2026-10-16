@@ -1,0 +1,333 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
+	import {
+		AdminApiError,
+		adminApi,
+		type TaskDetail,
+		type TaskStatus,
+		type TaskSummary,
+		type TaskWriteBody
+	} from '$lib/api/admin';
+	import { t, type MessageKey } from '$lib/i18n';
+	import * as Card from '$lib/components/ui/card/index.js';
+	import { Button } from '$lib/components/ui/button/index.js';
+	import { Input } from '$lib/components/ui/input/index.js';
+	import { Select } from '$lib/components/ui/select/index.js';
+	import { Badge } from '$lib/components/ui/badge/index.js';
+	import {
+		Table,
+		TableBody,
+		TableCell,
+		TableHead,
+		TableHeader,
+		TableRow
+	} from '$lib/components/ui/table/index.js';
+
+	const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
+
+	type Row = { uid: number; category: string; text: string; repeats: string };
+
+	let nextUid = 0;
+
+	function newRow(): Row {
+		return { uid: nextUid++, category: CATEGORY_IDS[0], text: '', repeats: '1' };
+	}
+
+	let rows = $state<Row[]>([newRow()]);
+	let title = $state('');
+	let draftId = $state<number | null>(null);
+	let saving = $state(false);
+	let publishing = $state(false);
+
+	let tasks = $state<TaskSummary[]>([]);
+	let loading = $state(true);
+	let error = $state('');
+
+	const categoryItems = $derived(
+		CATEGORY_IDS.map((id) => ({ value: id, label: $t(`category.${id}` as MessageKey) }))
+	);
+
+	const ERROR_KEYS: Record<string, MessageKey> = {
+		task_not_draft: 'admin.error.task_not_draft'
+	};
+
+	const STATUS_KEYS: Record<TaskStatus, MessageKey> = {
+		draft: 'admin.tasks.status_draft',
+		published: 'admin.tasks.status_published',
+		archived: 'admin.tasks.status_archived'
+	};
+
+	function readError(e: unknown, fallback: MessageKey): string {
+		if (e instanceof AdminApiError) {
+			const key = ERROR_KEYS[e.detail];
+			return key ? $t(key) : e.detail;
+		}
+		return e instanceof Error && e.message ? e.message : $t(fallback);
+	}
+
+	async function loadTasks() {
+		loading = true;
+		try {
+			tasks = (await adminApi.getTasks()).items;
+			error = '';
+		} catch (e) {
+			error = readError(e, 'admin.common.load_failed');
+		} finally {
+			loading = false;
+		}
+	}
+
+	onMount(loadTasks);
+
+	function addRow() {
+		rows.push(newRow());
+	}
+
+	function removeRow(index: number) {
+		if (rows.length === 1) {
+			toast.error($t('admin.tasks.need_rows'));
+			return;
+		}
+		rows.splice(index, 1);
+	}
+
+	function move(index: number, delta: number) {
+		const target = index + delta;
+		if (target < 0 || target >= rows.length) return;
+		[rows[index], rows[target]] = [rows[target], rows[index]];
+	}
+
+	function validationError(): MessageKey | null {
+		if (!title.trim()) return 'admin.tasks.need_title';
+		if (rows.some((row) => !row.category)) return 'admin.tasks.need_category';
+		if (rows.some((row) => !row.text.trim())) return 'admin.tasks.need_text';
+		if (rows.some((row) => !(Number(row.repeats) >= 1))) return 'admin.tasks.need_repeats';
+		return null;
+	}
+
+	function writeBody(): TaskWriteBody {
+		return {
+			title: title.trim(),
+			items: rows.map((row) => ({
+				category: row.category,
+				text: row.text.trim(),
+				repeats: Math.max(1, Math.trunc(Number(row.repeats)))
+			}))
+		};
+	}
+
+	async function persist(): Promise<TaskDetail | null> {
+		const invalid = validationError();
+		if (invalid) {
+			toast.error($t(invalid));
+			return null;
+		}
+		const body = writeBody();
+		return draftId === null ? adminApi.createTask(body) : adminApi.updateTask(draftId, body);
+	}
+
+	function resetForm() {
+		title = '';
+		draftId = null;
+		nextUid = 0;
+		rows = [newRow()];
+	}
+
+	async function saveDraft() {
+		saving = true;
+		try {
+			const saved = await persist();
+			if (!saved) return;
+			draftId = saved.id;
+			toast.success($t('admin.tasks.draft_saved'));
+			await loadTasks();
+		} catch (e) {
+			toast.error(readError(e, 'admin.common.save_failed'));
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function publish() {
+		publishing = true;
+		try {
+			const saved = await persist();
+			if (!saved) return;
+			await adminApi.publishTask(saved.id);
+			toast.success($t('admin.tasks.published'));
+			resetForm();
+			await loadTasks();
+		} catch (e) {
+			toast.error(readError(e, 'admin.tasks.publish_failed'));
+		} finally {
+			publishing = false;
+		}
+	}
+
+	async function editDraft(task: TaskSummary) {
+		try {
+			const detail = await adminApi.getTask(task.id);
+			title = detail.title;
+			draftId = detail.id;
+			rows = detail.items
+				.slice()
+				.sort((a, b) => a.position - b.position)
+				.map((item) => ({
+					uid: nextUid++,
+					category: item.category,
+					text: item.text,
+					repeats: String(item.repeats)
+				}));
+			if (rows.length === 0) rows = [newRow()];
+		} catch (e) {
+			toast.error(readError(e, 'admin.common.load_failed'));
+		}
+	}
+
+</script>
+
+<svelte:head><title>{$t('admin.tasks.title')}</title></svelte:head>
+
+<div class="space-y-4">
+	<h1 class="text-2xl font-semibold">{$t('admin.tasks.title')}</h1>
+
+	<Card.Card>
+		<Card.CardHeader>
+			<Card.CardTitle class="text-base">{$t('admin.tasks.new')}</Card.CardTitle>
+		</Card.CardHeader>
+		<Card.CardContent class="space-y-4">
+			<div class="grid gap-1.5">
+				<label class="text-sm font-medium" for="task-title">{$t('admin.tasks.title_label')}</label>
+				<Input
+					id="task-title"
+					bind:value={title}
+					placeholder={$t('admin.tasks.title_placeholder')}
+					dir="auto"
+				/>
+			</div>
+
+			<div class="space-y-2">
+				{#each rows as row, index (row.uid)}
+					<div class="flex items-center gap-2">
+						<Select bind:value={row.category} items={categoryItems} class="w-40 shrink-0" />
+						<Input
+							bind:value={row.text}
+							placeholder={$t('admin.tasks.text_placeholder')}
+							dir="auto"
+						/>
+						<Input
+							bind:value={row.repeats}
+							type="number"
+							class="w-24 shrink-0"
+							aria-label={$t('admin.tasks.repeats')}
+						/>
+						<Button
+							variant="outline"
+							size="icon"
+							class="shrink-0"
+							disabled={index === 0}
+							aria-label={$t('admin.tasks.move_up')}
+							onclick={() => move(index, -1)}
+						>
+							↑
+						</Button>
+						<Button
+							variant="outline"
+							size="icon"
+							class="shrink-0"
+							disabled={index === rows.length - 1}
+							aria-label={$t('admin.tasks.move_down')}
+							onclick={() => move(index, 1)}
+						>
+							↓
+						</Button>
+						<Button
+							variant="outline"
+							size="icon"
+							class="shrink-0"
+							aria-label={$t('admin.tasks.remove_row')}
+							onclick={() => removeRow(index)}
+						>
+							×
+						</Button>
+					</div>
+				{/each}
+			</div>
+
+			<div class="flex flex-wrap gap-2">
+				<Button variant="outline" onclick={addRow}>{$t('admin.tasks.add_row')}</Button>
+				<Button onclick={saveDraft} disabled={saving || publishing}>
+					{saving ? $t('admin.tasks.saving') : $t('admin.tasks.save_draft')}
+				</Button>
+				<Button variant="secondary" onclick={publish} disabled={saving || publishing}>
+					{publishing ? $t('admin.tasks.publishing') : $t('admin.tasks.publish')}
+				</Button>
+			</div>
+		</Card.CardContent>
+	</Card.Card>
+
+	<Card.Card>
+		<Card.CardHeader>
+			<Card.CardTitle class="text-base">{$t('admin.tasks.existing')}</Card.CardTitle>
+		</Card.CardHeader>
+		<Card.CardContent>
+			{#if loading}
+				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
+			{:else if error}
+				<p class="text-destructive text-sm">{error}</p>
+			{:else if tasks.length === 0}
+				<p class="text-muted-foreground text-sm">{$t('admin.tasks.empty')}</p>
+			{:else}
+				<Table>
+					<TableHeader>
+						<TableRow>
+							<TableHead>{$t('admin.tasks.col_title')}</TableHead>
+							<TableHead>{$t('admin.tasks.col_status')}</TableHead>
+							<TableHead>{$t('admin.tasks.col_rows')}</TableHead>
+							<TableHead>{$t('admin.tasks.col_repeats')}</TableHead>
+							<TableHead>{$t('admin.tasks.col_done')}</TableHead>
+							<TableHead>{$t('admin.tasks.col_created')}</TableHead>
+							<TableHead></TableHead>
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						{#each tasks as task}
+							<TableRow>
+								<TableCell dir="auto">{task.title}</TableCell>
+								<TableCell>
+									<Badge variant={task.status === 'published' ? 'default' : 'secondary'}>
+										{$t(STATUS_KEYS[task.status])}
+									</Badge>
+								</TableCell>
+								<TableCell>{$t('admin.tasks.rows', { count: task.item_count })}</TableCell>
+								<TableCell>
+									{$t('admin.tasks.repeat_total', { total: task.total_repeats })}
+								</TableCell>
+								<TableCell>
+									{$t('admin.tasks.done_of', {
+										done: task.completed_repeats,
+										total: task.total_repeats
+									})}
+								</TableCell>
+								<TableCell class="text-xs">{task.created_at.slice(0, 16)}</TableCell>
+								<TableCell>
+									<div class="flex justify-end gap-2">
+										{#if task.status === 'draft'}
+											<Button size="sm" variant="outline" onclick={() => editDraft(task)}>
+												{$t('admin.tasks.edit')}
+											</Button>
+										{/if}
+										<Button size="sm" variant="outline" href={`/admin/export?task_id=${task.id}`}>
+											{$t('admin.nav.export')}
+										</Button>
+									</div>
+								</TableCell>
+							</TableRow>
+						{/each}
+					</TableBody>
+				</Table>
+			{/if}
+		</Card.CardContent>
+	</Card.Card>
+</div>

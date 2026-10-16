@@ -2,57 +2,73 @@
   import { onMount } from 'svelte';
   import { BarChart, LineChart, PieChart, defaultChartPadding } from 'layerchart';
   import { adminApi, type AdminStatsResponse } from '$lib/api/admin';
+  import { directionFor, locale, t, type MessageKey } from '$lib/i18n';
   import * as Card from '$lib/components/ui/card/index.js';
   import { Button } from '$lib/components/ui/button/index.js';
   import * as Chart from '$lib/components/ui/chart/index.js';
+
+  const PRIMARY = 'hsl(168 55% 27%)';
+  const MUTED = 'hsl(34 14% 80%)';
 
   let stats = $state<AdminStatsResponse | null>(null);
   let error = $state('');
   let loading = $state(true);
 
-  const categoryLabels: Record<string, string> = {
-    positive: '正样本',
-    near_negative: '近音负样本',
-    incomplete: '不完整',
-    free_speech: '自由说话'
-  };
+  const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
-  const countChartConfig = {
-    count: { label: '数量', color: 'hsl(168 55% 27%)' }
-  } satisfies Chart.ChartConfig;
+  /** LayerChart places its y-axis on the physical left unless told otherwise, and its padding is physical too. */
+  const rtl = $derived(directionFor($locale) === 'rtl');
+  const yAxisPlacement = $derived<'left' | 'right'>(rtl ? 'right' : 'left');
 
-  const countSeries = [
+  const countChartConfig = $derived({
+    count: { label: $t('admin.chart.count'), color: PRIMARY }
+  } satisfies Chart.ChartConfig);
+
+  const countSeries = $derived([
     {
       key: 'count',
       label: countChartConfig.count.label,
       color: countChartConfig.count.color
     }
-  ];
+  ]);
 
-  const origAugChartConfig = {
-    原始: { label: '原始', color: 'hsl(168 55% 27%)' },
-    增广: { label: '增广', color: 'hsl(34 14% 80%)' }
-  } satisfies Chart.ChartConfig;
+  const originalLabel = $derived($t('admin.chart.series_original'));
+  const augmentedLabel = $derived($t('admin.chart.series_augmented'));
 
-  const completionChartConfig = {
-    done: { label: '已完成', color: 'hsl(168 55% 27%)' },
-    target: { label: '目标', color: 'hsl(34 14% 80%)' }
-  } satisfies Chart.ChartConfig;
+  // The pie looks its tooltip label up by text, so the config is keyed by the translated label.
+  const origAugChartConfig = $derived({
+    [originalLabel]: { label: originalLabel, color: PRIMARY },
+    [augmentedLabel]: { label: augmentedLabel, color: MUTED }
+  } satisfies Chart.ChartConfig);
 
-  const horizontalBarChartProps = {
-    padding: { ...defaultChartPadding(), left: 72, right: 12 },
+  const completionChartConfig = $derived({
+    done: { label: $t('admin.chart.done'), color: PRIMARY },
+    target: { label: $t('admin.chart.target'), color: MUTED }
+  } satisfies Chart.ChartConfig);
+
+  const horizontalBarChartProps = $derived({
+    padding: {
+      ...defaultChartPadding(),
+      ...(rtl ? { left: 12, right: 72 } : { left: 72, right: 12 })
+    },
     props: {
       xAxis: { format: 'integer' as const },
-      yAxis: { format: 'none' as const }
+      yAxis: { format: 'none' as const, placement: yAxisPlacement }
     }
-  };
+  });
+
+  const dailyChartPadding = $derived({
+    ...defaultChartPadding(),
+    ...(rtl ? { left: 12, right: 36 } : { left: 36, right: 12 }),
+    bottom: 24
+  });
 
   onMount(async () => {
     loading = true;
     try {
       stats = await adminApi.getStats();
     } catch (e) {
-      error = e instanceof Error ? e.message : '加载失败';
+      error = e instanceof Error ? e.message : $t('admin.common.load_failed');
     } finally {
       loading = false;
     }
@@ -61,7 +77,7 @@
   const categoryData = $derived(
     stats?.category_counts
       ? Object.entries(stats.category_counts).map(([k, v]) => ({
-          label: categoryLabels[k] ?? k,
+          label: catLabel(k),
           count: v
         }))
       : []
@@ -70,7 +86,7 @@
   const completionData = $derived(
     stats?.completion
       ? Object.entries(stats.completion).map(([cat, c]) => ({
-          label: categoryLabels[cat] ?? cat,
+          label: catLabel(cat),
           done: c.done,
           target: c.target
         }))
@@ -80,8 +96,8 @@
   const origAugData = $derived(
     stats?.original_vs_augmented
       ? [
-          { label: '原始', value: stats.original_vs_augmented.original },
-          { label: '增广', value: stats.original_vs_augmented.augmented }
+          { label: originalLabel, value: stats.original_vs_augmented.original },
+          { label: augmentedLabel, value: stats.original_vs_augmented.augmented }
         ]
       : []
   );
@@ -103,42 +119,56 @@
   );
 </script>
 
+<svelte:head><title>{$t('admin.dashboard.title')}</title></svelte:head>
+
 <div class="space-y-6">
   <div class="flex items-center justify-between">
-    <h1 class="text-2xl font-semibold">Dashboard</h1>
+    <h1 class="text-2xl font-semibold">{$t('admin.dashboard.title')}</h1>
     <div class="flex gap-2">
-      <Button href="/admin/export" variant="outline" size="sm">导出 CSV</Button>
-      <Button href="/admin/export" size="sm">导出 ZIP</Button>
+      <Button href="/admin/export" variant="outline" size="sm">
+        {$t('admin.dashboard.export_csv')}
+      </Button>
+      <Button href="/admin/export" size="sm">{$t('admin.dashboard.export_zip')}</Button>
     </div>
   </div>
 
   {#if loading}
-    <p class="text-muted-foreground text-sm">加载中…</p>
+    <p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
   {:else if error}
     <p class="text-destructive text-sm">{error}</p>
   {:else if stats}
     <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <Card.Card>
-        <Card.CardHeader class="pb-2"><Card.CardDescription>说话人数</Card.CardDescription></Card.CardHeader>
+        <Card.CardHeader class="pb-2">
+          <Card.CardDescription>{$t('admin.dashboard.speakers')}</Card.CardDescription>
+        </Card.CardHeader>
         <Card.CardContent><p class="text-3xl font-bold">{stats.speaker_count}</p></Card.CardContent>
       </Card.Card>
       <Card.Card>
-        <Card.CardHeader class="pb-2"><Card.CardDescription>原始录音</Card.CardDescription></Card.CardHeader>
+        <Card.CardHeader class="pb-2">
+          <Card.CardDescription>{$t('admin.dashboard.originals')}</Card.CardDescription>
+        </Card.CardHeader>
         <Card.CardContent><p class="text-3xl font-bold">{stats.original_count}</p></Card.CardContent>
       </Card.Card>
       <Card.Card>
-        <Card.CardHeader class="pb-2"><Card.CardDescription>增广文件</Card.CardDescription></Card.CardHeader>
+        <Card.CardHeader class="pb-2">
+          <Card.CardDescription>{$t('admin.dashboard.augmented')}</Card.CardDescription>
+        </Card.CardHeader>
         <Card.CardContent><p class="text-3xl font-bold">{stats.augmented_count}</p></Card.CardContent>
       </Card.Card>
       <Card.Card>
-        <Card.CardHeader class="pb-2"><Card.CardDescription>今日新增</Card.CardDescription></Card.CardHeader>
+        <Card.CardHeader class="pb-2">
+          <Card.CardDescription>{$t('admin.dashboard.today')}</Card.CardDescription>
+        </Card.CardHeader>
         <Card.CardContent><p class="text-3xl font-bold">{stats.today_count}</p></Card.CardContent>
       </Card.Card>
     </div>
 
     <div class="grid gap-4 lg:grid-cols-2">
       <Card.Card>
-        <Card.CardHeader><Card.CardTitle class="text-base">各类别原始录音数</Card.CardTitle></Card.CardHeader>
+        <Card.CardHeader>
+          <Card.CardTitle class="text-base">{$t('admin.chart.category_counts')}</Card.CardTitle>
+        </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if categoryData.length}
             <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
@@ -160,7 +190,9 @@
       </Card.Card>
 
       <Card.Card>
-        <Card.CardHeader><Card.CardTitle class="text-base">原始 vs 增广</Card.CardTitle></Card.CardHeader>
+        <Card.CardHeader>
+          <Card.CardTitle class="text-base">{$t('admin.chart.original_vs_augmented')}</Card.CardTitle>
+        </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if origAugData.length}
             <Chart.Container config={origAugChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
@@ -170,7 +202,7 @@
                 label="label"
                 value="value"
                 innerRadius={0.5}
-                cRange={[origAugChartConfig.原始.color, origAugChartConfig.增广.color]}
+                cRange={[PRIMARY, MUTED]}
                 legend
                 padding={{ top: 8, bottom: 8, left: 8, right: 8 }}
               >
@@ -184,7 +216,9 @@
       </Card.Card>
 
       <Card.Card>
-        <Card.CardHeader><Card.CardTitle class="text-base">每日提交量</Card.CardTitle></Card.CardHeader>
+        <Card.CardHeader>
+          <Card.CardTitle class="text-base">{$t('admin.chart.daily')}</Card.CardTitle>
+        </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if dailyData.length}
             <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
@@ -193,13 +227,13 @@
                 x="date"
                 y="count"
                 series={countSeries}
-                padding={{ ...defaultChartPadding(), left: 36, right: 12, bottom: 24 }}
+                padding={dailyChartPadding}
                 props={{
                   xAxis: {
                     format: (d: Date) =>
                       `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
                   },
-                  yAxis: { format: 'integer' }
+                  yAxis: { format: 'integer', placement: yAxisPlacement }
                 }}
               >
                 {#snippet tooltip()}
@@ -208,13 +242,15 @@
               </LineChart>
             </Chart.Container>
           {:else}
-            <p class="text-muted-foreground text-sm">暂无数据</p>
+            <p class="text-muted-foreground text-sm">{$t('admin.common.no_data')}</p>
           {/if}
         </Card.CardContent>
       </Card.Card>
 
       <Card.Card>
-        <Card.CardHeader><Card.CardTitle class="text-base">说话人贡献 Top 10</Card.CardTitle></Card.CardHeader>
+        <Card.CardHeader>
+          <Card.CardTitle class="text-base">{$t('admin.chart.top_speakers')}</Card.CardTitle>
+        </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if topSpeakerData.length}
             <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
@@ -236,7 +272,9 @@
       </Card.Card>
 
       <Card.Card>
-        <Card.CardHeader><Card.CardTitle class="text-base">时长分布</Card.CardTitle></Card.CardHeader>
+        <Card.CardHeader>
+          <Card.CardTitle class="text-base">{$t('admin.chart.duration_hist')}</Card.CardTitle>
+        </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if durationData.length}
             <Chart.Container config={countChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
@@ -256,7 +294,9 @@
       </Card.Card>
 
       <Card.Card>
-        <Card.CardHeader><Card.CardTitle class="text-base">各类别完成率</Card.CardTitle></Card.CardHeader>
+        <Card.CardHeader>
+          <Card.CardTitle class="text-base">{$t('admin.chart.completion')}</Card.CardTitle>
+        </Card.CardHeader>
         <Card.CardContent class="h-64">
           {#if completionData.length}
             <Chart.Container config={completionChartConfig} class="aspect-auto h-full min-h-[200px] w-full">
