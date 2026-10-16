@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { adminApi, fetchAudioBlobUrl, type AdminRecordingItem } from '$lib/api/admin';
 	import { t, type MessageKey } from '$lib/i18n';
@@ -9,6 +10,8 @@
 	import { Select } from '$lib/components/ui/select/index.js';
 	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
+	import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
+	import { taskScope } from '$lib/stores/taskScope';
 	import {
 		Table,
 		TableBody,
@@ -42,7 +45,7 @@
 
 	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
-	async function load() {
+	async function load(taskId: number | null = get(taskScope)) {
 		loading = true;
 		try {
 			const res = await adminApi.getRecordings({
@@ -53,7 +56,8 @@
 				wake_word: wakeWord.trim() || undefined,
 				is_original: originalsOnly ? true : undefined,
 				date_from: dateFrom || undefined,
-				date_to: dateTo || undefined
+				date_to: dateTo || undefined,
+				task_id: taskId ?? undefined
 			});
 			items = res.items;
 			total = res.total;
@@ -61,6 +65,12 @@
 			loading = false;
 		}
 	}
+
+	$effect(() => {
+		const taskId = $taskScope;
+		offset = 0;
+		untrack(() => void load(taskId));
+	});
 
 	async function play(rec: AdminRecordingItem) {
 		if (audioSrc) URL.revokeObjectURL(audioSrc);
@@ -90,6 +100,7 @@
 <svelte:head><title>{$t('admin.recordings.title')}</title></svelte:head>
 
 <div class="space-y-4">
+	<TaskFilterBanner />
 	<h1 class="text-2xl font-semibold">{$t('admin.recordings.title')}</h1>
 
 	<Card.Card>

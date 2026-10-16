@@ -324,6 +324,7 @@ export const adminApi = {
       date_from?: string;
       date_to?: string;
       search?: string;
+      task_id?: number;
     } = {}
   ) => request<Paginated<AdminRecordingItem>>(`/recordings${toQuery(params)}`),
 
