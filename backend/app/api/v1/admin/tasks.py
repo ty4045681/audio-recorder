@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.security import get_current_admin
 from app.db.session import get_db
-from app.schemas.api import TaskDetail, TaskListResponse, TaskWrite
+from app.schemas.api import TaskDetail, TaskImportResponse, TaskListResponse, TaskWrite
+from app.services import sheet_import
 from app.services import tasks as tasks_svc
 
 router = APIRouter(prefix="/tasks", tags=["admin-tasks"])
@@ -52,6 +53,19 @@ def create_task(
         )
     except tasks_svc.TaskError as exc:
         raise _http_error(exc) from exc
+
+
+@router.post("/import", response_model=TaskImportResponse)
+async def import_task(
+    _admin: Annotated[str, Depends(get_current_admin)],
+    file: UploadFile | None = File(None),
+):
+    filename = file.filename if file is not None else None
+    data = await file.read() if file is not None else b""
+    try:
+        return sheet_import.parse_task_sheet(filename, data)
+    except sheet_import.SheetImportError as exc:
+        raise HTTPException(status_code=400, detail=exc.code) from exc
 
 
 @router.get("/{task_id}", response_model=TaskDetail)
