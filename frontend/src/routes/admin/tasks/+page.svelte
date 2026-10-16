@@ -5,6 +5,7 @@
 		AdminApiError,
 		adminApi,
 		type CategoryConfig,
+		type ImportOutcome,
 		type TaskConfig,
 		type TaskDetail,
 		type TaskStatus,
@@ -32,6 +33,8 @@
 
 	type Row = { uid: number; category: string; text: string; repeats: string };
 
+type SkippedRow = { row: number; problems: string[] };
+
 	let nextUid = 0;
 
 	function newRow(): Row {
@@ -53,6 +56,15 @@
 		CATEGORY_IDS.map((id) => ({ value: id, label: $t(`category.${id}` as MessageKey) }))
 	);
 
+	/** The label list lives only here, so the server hands the cell back untouched. */
+	function resolveCategory(cell: string): string | null {
+		const value = cell.trim().toLowerCase();
+		const match = categoryItems.find(
+			(item) => item.value.toLowerCase() === value || item.label.trim().toLowerCase() === value
+		);
+		return match ? match.value : null;
+	}
+
 	// The write boundary rejects a config that names a category no row uses, and one that omits a
 	// category a row names, so the section shows exactly the categories the rows ask for.
 	const usedCategories = $derived(CATEGORY_IDS.filter((id) => rows.some((row) => row.category === id)));
@@ -65,7 +77,13 @@
 		unknown_aug_method: 'admin.error.unknown_aug_method',
 		recipe_not_allowed: 'admin.error.recipe_not_allowed',
 		invalid_aug_params: 'admin.error.invalid_aug_params',
-		task_item_required: 'admin.error.task_item_required'
+		task_item_required: 'admin.error.task_item_required',
+		import_failed: 'admin.error.import_failed',
+		import_no_file: 'admin.error.import_no_file',
+		import_unsupported_type: 'admin.error.import_unsupported_type',
+		import_legacy_xls: 'admin.error.import_legacy_xls',
+		import_empty: 'admin.error.import_empty',
+		import_unreadable: 'admin.error.import_unreadable'
 	};
 
 	const STATUS_KEYS: Record<TaskStatus, MessageKey> = {
@@ -74,11 +92,13 @@
 		archived: 'admin.tasks.status_archived'
 	};
 
+	function errorLabel(code: string): string {
+		const key = ERROR_KEYS[code];
+		return key ? $t(key) : code;
+	}
+
 	function readError(e: unknown, fallback: MessageKey): string {
-		if (e instanceof AdminApiError) {
-			const key = ERROR_KEYS[e.detail];
-			return key ? $t(key) : e.detail;
-		}
+		if (e instanceof AdminApiError) return errorLabel(e.detail);
 		return e instanceof Error && e.message ? e.message : $t(fallback);
 	}
 
@@ -112,6 +132,80 @@
 		const target = index + delta;
 		if (target < 0 || target >= rows.length) return;
 		[rows[index], rows[target]] = [rows[target], rows[index]];
+	}
+
+	let importFile = $state<File | null>(null);
+	let importInput = $state<HTMLInputElement | null>(null);
+	let importing = $state(false);
+	let importOutcome = $state<ImportOutcome | null>(null);
+	let importAdded = $state(0);
+	let importSkipped = $state<SkippedRow[]>([]);
+
+	const IMPORT_PROBLEM_KEYS: Record<string, MessageKey> = {
+		unknown_category: 'admin.tasks.import_problem.unknown_category',
+		too_few_columns: 'admin.tasks.import_problem.too_few_columns',
+		empty_category: 'admin.tasks.import_problem.empty_category',
+		empty_text: 'admin.tasks.import_problem.empty_text',
+		invalid_repeats: 'admin.tasks.import_problem.invalid_repeats'
+	};
+
+	function problemLabel(code: string): string {
+		const key = IMPORT_PROBLEM_KEYS[code];
+		return key ? $t(key) : code;
+	}
+
+	function onFilePicked(event: Event) {
+		importInput = event.currentTarget as HTMLInputElement;
+		importFile = importInput.files?.[0] ?? null;
+		importOutcome = null;
+		importSkipped = [];
+	}
+
+	async function importSheet() {
+		if (!importFile) {
+			toast.error($t('admin.tasks.import_choose_file'));
+			return;
+		}
+		importing = true;
+		const appended: Row[] = [];
+		const skipped: SkippedRow[] = [];
+		try {
+			const outcome = await adminApi.importTask(importFile);
+			if (outcome.kind === 'ok') {
+				for (const item of outcome.rows) {
+					if (item.problems.length || item.repeats === null) {
+						skipped.push({
+							row: item.row,
+							problems: item.problems.length ? item.problems : ['invalid_repeats']
+						});
+						continue;
+					}
+					const category = resolveCategory(item.category);
+					if (!category) {
+						skipped.push({ row: item.row, problems: ['unknown_category'] });
+						continue;
+					}
+					appended.push({
+						uid: nextUid++,
+						category,
+						text: item.text,
+						repeats: String(item.repeats)
+					});
+				}
+				rows.push(...appended);
+			}
+			importOutcome = outcome;
+			importAdded = appended.length;
+			importSkipped = skipped;
+			if (importInput) importInput.value = '';
+			importFile = null;
+		} catch {
+			importOutcome = { kind: 'error', code: 'import_failed' };
+			importAdded = 0;
+			importSkipped = [];
+		} finally {
+			importing = false;
+		}
 	}
 
 	function validationError(): MessageKey | null {
@@ -289,6 +383,51 @@
 						</Button>
 					</div>
 				{/each}
+			</div>
+
+			<div class="space-y-2 rounded-md border p-3">
+				<p class="text-sm font-medium">{$t('admin.tasks.import_title')}</p>
+				<p class="text-muted-foreground text-xs">{$t('admin.tasks.import_hint')}</p>
+				<div class="flex flex-wrap items-center gap-2">
+					<Input
+						id="task-import-file"
+						type="file"
+						accept=".xlsx,.csv"
+						class="max-w-xs"
+						onchange={onFilePicked}
+					/>
+					<Button id="task-import" variant="outline" onclick={importSheet} disabled={importing}>
+						{importing ? $t('admin.tasks.importing') : $t('admin.tasks.import')}
+					</Button>
+				</div>
+				{#if importOutcome}
+					{#if importOutcome.kind === 'error'}
+						<p class="text-destructive text-sm">{errorLabel(importOutcome.code)}</p>
+					{:else}
+						<p class="text-sm">
+							{$t('admin.tasks.import_summary', {
+								sheet: importOutcome.sheet,
+								added: importAdded,
+								skipped: importSkipped.length
+							})}
+						</p>
+						{#if importOutcome.headerSkipped}
+							<p class="text-muted-foreground text-xs">{$t('admin.tasks.import_header')}</p>
+						{/if}
+						{#if importSkipped.length}
+							<ul class="text-muted-foreground list-inside list-disc space-y-1 text-xs">
+								{#each importSkipped as item (item.row)}
+									<li>
+										{$t('admin.tasks.import_skipped_row', {
+											row: item.row,
+											reason: item.problems.map(problemLabel).join(', ')
+										})}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					{/if}
+				{/if}
 			</div>
 
 			<TaskConfigEditor bind:config categories={usedCategories} />

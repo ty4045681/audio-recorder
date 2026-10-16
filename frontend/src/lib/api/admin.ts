@@ -260,6 +260,26 @@ export interface TaskWriteBody {
   config: TaskConfig;
 }
 
+export interface ImportedRow {
+  row: number;
+  category: string;
+  text: string;
+  repeats: number | null;
+  problems: string[];
+}
+
+/** The page shows either what landed or why nothing did, never both. */
+export type ImportOutcome =
+  | { kind: 'ok'; sheet: string; headerSkipped: boolean; rows: ImportedRow[] }
+  | { kind: 'error'; code: string };
+
+interface ImportResponse {
+  sheet: string;
+  header_skipped: boolean;
+  total: number;
+  rows: ImportedRow[];
+}
+
 function sharedFilterQuery(filters: ExportFilters) {
   return {
     category: filters.category,
@@ -357,6 +377,18 @@ export const adminApi = {
 
   publishTask: (id: number) =>
     request<TaskDetail>(`/tasks/${id}/publish`, { method: 'POST' }),
+
+  importTask: async (file: File): Promise<ImportOutcome> => {
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const res = await request<ImportResponse>('/tasks/import', { method: 'POST', body: form });
+      return { kind: 'ok', sheet: res.sheet, headerSkipped: res.header_skipped, rows: res.rows };
+    } catch (e) {
+      if (e instanceof AdminApiError) return { kind: 'error', code: e.detail };
+      throw e;
+    }
+  },
 
   getExportCount: (filters: ExportFilters = {}) =>
     request<ExportCountResponse>(`/export/count${toQuery(sharedFilterQuery(filters))}`),
