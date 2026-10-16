@@ -8,25 +8,23 @@ from datetime import datetime
 import numpy as np
 import pytest
 import soundfile as sf
-import yaml
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.exc import IntegrityError, OperationalError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
-from app.core.config import CONFIG_PATH
 from app.core.settings import get_app_settings
 from app.db import repository as repo
 from app.db.models import (
     Base,
     Recording,
     RecordingTask,
-    RecordingTaskItem,
     SiteSettings,
     Speaker,
     TASK_PUBLISHED,
 )
-from app.db.session import migrate_schema
+from app.db.session import get_db, migrate_schema
+from app.main import app
 from app.services import recording as recording_svc
 from app.services import tasks as tasks_svc
 
@@ -764,7 +762,43 @@ def test_config_and_session_carry_no_translated_prose(client):
     )
 
 
-def test_migration_and_seed_converge_on_the_old_three_table_shape(tmp_path):
+def test_a_boot_on_an_empty_database_creates_no_task_and_no_settings_row(tmp_path, monkeypatch):
+    """Startup migrates the schema and stops there; the console authors the first task."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}")
+
+    def boot_db():
+        Base.metadata.create_all(bind=engine)
+        migrate_schema(engine)
+
+    monkeypatch.setattr("app.main.init_db", boot_db)
+    SessionLocal = sessionmaker(bind=engine)
+    with SessionLocal() as db:
+        def _override():
+            yield db
+
+        app.dependency_overrides[get_db] = _override
+        try:
+            with TestClient(app) as booted:
+                assert booted.get("/api/v1/task/active").status_code == 204
+                headers = _auth(booted)
+                settings = booted.get("/api/v1/admin/settings", headers=headers)
+                assert settings.json() == {
+                    "sample_rate": 16000,
+                    "channels": 1,
+                    "bit_depth": 16,
+                    "history_limit": 8,
+                }
+                assert booted.get("/api/v1/admin/tasks", headers=headers).json()["items"] == []
+                session_id = _session(booted)["session_id"]
+                assert _next(booted, session_id)["complete_reason"] == "no_task"
+        finally:
+            app.dependency_overrides.clear()
+
+        assert db.scalars(select(RecordingTask)).all() == []
+        assert db.get(SiteSettings, 1) is None
+
+
+def test_the_migration_carries_the_old_three_table_shape_forward(tmp_path):
     db_path = tmp_path / "app.db"
     raw = sqlite3.connect(db_path)
     raw.executescript(OLD_SHAPE_DDL)
@@ -815,72 +849,12 @@ def test_migration_and_seed_converge_on_the_old_three_table_shape(tmp_path):
         )
     assert indexes == ["ix_recordings_task_item_id"]
 
-    assert tasks_svc.seed_published_task(engine) == 2
     with Session(engine) as db:
-        tasks = list(db.scalars(select(RecordingTask)).all())
-        assert len(tasks) == 1
-        task = tasks[0]
-        assert (task.title, task.status) == ("Default task", "published")
-        assert task.published_at is not None
-        assert task.config_version == 1
-        assert task.config["volume_db"] == [6.0, -6.0, -12.0, 12.0]
-
-        items = repo.task_items(db, task.id)
-        cfg = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))["categories"]
-        assert [(i.category, i.text, i.repeats) for i in items] == [
-            (category, raw_item["text"], cfg[category]["repeats_per_speaker"])
-            for category, block in cfg.items()
-            for raw_item in block["items"]
-        ]
-        assert len(items) == 10
-        assert [i.repeats for i in items] == [5, 1, 1, 1, 1, 1, 1, 1, 1, 2]
-        assert [i.position for i in items] == list(range(10))
-
-        rows = db.execute(
-            select(Recording.wake_word, Recording.task_item_id, Recording.is_original).order_by(
-                Recording.id
-            )
-        ).all()
-        assert rows == [
-            ("Hey Eva", items[0].id, True),
-            ("Hey Eva", items[0].id, False),
-            ("Hey Other", None, True),
-        ]
-
-    assert tasks_svc.seed_published_task(engine) == 0
-    with Session(engine) as db:
-        assert db.scalar(select(func.count()).select_from(RecordingTask)) == 1
-        assert db.scalar(select(func.count()).select_from(RecordingTaskItem)) == 10
-        assert db.scalar(select(func.count()).select_from(SiteSettings)) == 1
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(Recording)
-                .where(Recording.task_item_id.is_not(None))
-            )
-            == 2
-        )
-
-
-def test_seed_stands_down_when_another_starter_holds_the_write_lock(tmp_path):
-    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}")
-    Base.metadata.create_all(bind=engine)
-
-    holder = engine.connect()
-    holder.exec_driver_sql("BEGIN IMMEDIATE")
-    try:
-        assert tasks_svc.seed_published_task(engine) == 0
-        with Session(engine) as db:
-            assert db.scalar(select(func.count()).select_from(RecordingTask)) == 0
-    finally:
-        holder.exec_driver_sql("COMMIT")
-        holder.close()
-
-    assert tasks_svc.seed_published_task(engine) == 0
-    with Session(engine) as db:
-        tasks = list(db.scalars(select(RecordingTask)).all())
-        assert [(t.title, t.status) for t in tasks] == [("Default task", "published")]
-        assert len(repo.task_items(db, tasks[0].id)) == 10
+        assert db.scalars(select(RecordingTask)).all() == []
+        assert db.scalar(select(func.count()).select_from(SiteSettings)) == 0
+        assert [
+            row.task_item_id for row in db.scalars(select(Recording).order_by(Recording.id))
+        ] == [None, None, None]
 
 
 def test_publish_reports_busy_when_a_writer_holds_the_lock(tmp_path, make_config):
@@ -940,27 +914,6 @@ def test_next_returns_a_playable_sample_audio_url(client, tmp_path, monkeypatch,
         make_config(FREE),
     )
     assert _next(client, session_id)["sample_audio_url"] is None
-
-
-def test_seed_rolls_back_a_crash_and_converges_on_the_next_run(tmp_path, monkeypatch):
-    engine = create_engine(f"sqlite:///{tmp_path / 'app.db'}")
-    Base.metadata.create_all(bind=engine)
-
-    def crash(_db, _item):
-        raise RuntimeError("crash between the task insert and the commit")
-
-    with monkeypatch.context() as patch:
-        patch.setattr(repo, "backfill_task_item_id", crash)
-        assert tasks_svc.seed_published_task(engine) == 0
-
-    with Session(engine) as db:
-        assert db.scalar(select(func.count()).select_from(RecordingTask)) == 0
-        assert db.scalar(select(func.count()).select_from(RecordingTaskItem)) == 0
-
-    assert tasks_svc.seed_published_task(engine) == 0
-    with Session(engine) as db:
-        assert db.scalar(select(func.count()).select_from(RecordingTask)) == 1
-        assert db.scalar(select(func.count()).select_from(RecordingTaskItem)) == 10
 
 
 def test_submit_takes_the_write_lock_before_it_augments(tmp_path, monkeypatch, make_config):
