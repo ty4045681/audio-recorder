@@ -11,6 +11,6 @@
 	}: WithElementRef<HTMLAttributes<HTMLDivElement>> = $props();
 </script>
 
-<div bind:this={ref} class={cn("p-6", className)} {...restProps}>
+<div bind:this={ref} class={cn("p-5 pt-0 [&:first-child]:pt-5", className)} {...restProps}>
 	{@render children?.()}
 </div>

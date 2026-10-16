@@ -15,6 +15,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Select } from '$lib/components/ui/select/index.js';
+	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 
 	const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
 
@@ -142,10 +143,7 @@
 			/>
 			<Input bind:value={dateFrom} type="date" />
 			<Input bind:value={dateTo} type="date" />
-			<label class="flex items-center gap-2 text-sm">
-				<input type="checkbox" bind:checked={originalsOnly} />
-				{$t('admin.export.originals_only')}
-			</label>
+			<Checkbox bind:checked={originalsOnly} label={$t('admin.export.originals_only')} />
 		</Card.CardContent>
 	</Card.Card>
 
@@ -215,10 +213,7 @@
 					{/if}
 					<li>{$t('admin.export.zip_include_csv')}</li>
 				</ul>
-				<label class="flex items-center gap-2 text-sm">
-					<input type="checkbox" bind:checked={includeCsv} />
-					{$t('admin.export.zip_include_csv_label')}
-				</label>
+				<Checkbox bind:checked={includeCsv} label={$t('admin.export.zip_include_csv_label')} />
 				<Button
 					variant="secondary"
 					onclick={downloadZip}

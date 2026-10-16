@@ -1,13 +1,15 @@
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.db import repository as repo
+from app.db.session import get_db
 from app.schemas.api import ChoiceOption, ConfigResponse
+from app.schemas.config import CATEGORY_IDS
 
 router = APIRouter(prefix="/config", tags=["config"])
 
-CATEGORY_IDS = ["positive", "near_negative", "incomplete", "free_speech"]
 GENDER_CHOICES = [("male", "gender.male"), ("female", "gender.female")]
 AGE_CHOICES = [
     ("<18", "age.lt18"),
@@ -35,13 +37,12 @@ def _options(pairs: list[tuple[str, str]]) -> list[ChoiceOption]:
 
 
 @router.get("", response_model=ConfigResponse)
-def get_config():
-    settings = get_settings()
+def get_config(db: Session = Depends(get_db)):
+    settings = repo.get_site_settings(db)
     return ConfigResponse(
-        quality_check=settings["quality_check"],
-        sample_rate=settings["sample_rate"],
-        history_limit=settings["history_limit"],
-        category_ids=CATEGORY_IDS,
+        sample_rate=settings.sample_rate,
+        history_limit=settings.history_limit,
+        category_ids=list(CATEGORY_IDS),
         gender_choices=_options(GENDER_CHOICES),
         age_choices=_options(AGE_CHOICES),
         env_choices=_options(ENV_CHOICES),

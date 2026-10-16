@@ -11,14 +11,19 @@
   const isSession = $derived($page.url.pathname.startsWith('/record/session'));
   const isAdmin = $derived($page.url.pathname.startsWith('/admin'));
   const showAdminLink = $derived(isAdminLoggedIn() && !isAdmin);
-  const mainClass = $derived(isAdmin ? 'w-full flex-1' : 'mx-auto w-full max-w-6xl flex-1 px-4 py-8 page-enter');
+  const mainClass = $derived(
+    isAdmin ? 'w-full min-h-0 flex-1' : 'mx-auto w-full max-w-6xl flex-1 px-4 py-8 page-enter'
+  );
+  // The console scrolls inside its own pane, so the page itself must not scroll and the header
+  // stays put while the pointer sits anywhere, the sidebar included.
+  const shellClass = $derived(isAdmin ? 'flex h-screen flex-col overflow-hidden' : 'flex min-h-screen flex-col');
 
   onMount(() => {
     initLocale();
   });
 </script>
 
-<div class="flex min-h-screen flex-col">
+<div class={shellClass}>
   <header class="studio-header">
     <div class="mx-auto flex w-full max-w-6xl items-center justify-between px-4 py-3.5">
       <a href="/record" class="group flex items-baseline gap-3">

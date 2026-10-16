@@ -23,16 +23,19 @@ def list_speakers(
     offset: int = Query(0, ge=0),
     limit: int = Query(50, ge=1, le=200),
     search: str | None = None,
+    task_id: int | None = None,
 ):
-    speakers, total = repo.list_speakers(db, offset=offset, limit=limit, search=search)
+    speakers, total = repo.list_speakers(
+        db, offset=offset, limit=limit, search=search, task_id=task_id
+    )
     items: list[AdminSpeakerItem] = []
     for sp in speakers:
-        prog = tasks_svc.get_speaker_progress(db, sp.id)
+        prog = tasks_svc.get_speaker_progress(db, sp.id, task_id=task_id)
         progress = {
             cat: SpeakerProgressItem(done=done, total=total)
             for cat, (done, total) in prog.items()
         }
-        last = repo.get_speaker_last_recorded(db, sp.id)
+        last = repo.get_speaker_last_recorded(db, sp.id, task_id=task_id)
         items.append(
             AdminSpeakerItem(
                 id=sp.id,

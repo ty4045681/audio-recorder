@@ -1,22 +1,31 @@
-"""Load wake_words.yaml and expose typed settings."""
+"""Repository paths, and the one reader for the seed YAML."""
 
 from __future__ import annotations
 
-from functools import lru_cache
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-def _detect_project_root() -> Path:
-    here = Path(__file__).resolve().parent
-    for ancestor in (here, *here.parents):
-        if (ancestor / "config" / "wake_words.yaml").is_file():
-            return ancestor
-    return here.parents[3]
+ENV_ROOT = "AUDIO_RECORDER_ROOT"
 
 
-PROJECT_ROOT = _detect_project_root()
+def project_root(module_dir: Path, env_root: str | None = None) -> Path:
+    """The directory that holds config/ and data/.
+
+    A source checkout keeps the package at <root>/backend/app, while the image copies it to
+    <root>/app, so the package sits one level shallower there. Counting from the package rather
+    than from the module covers both, and AUDIO_RECORDER_ROOT covers anything else.
+    """
+    if env_root:
+        return Path(env_root).expanduser().resolve()
+    package = Path(module_dir).resolve().parent
+    above = package.parent
+    return above.parent if above.name == "backend" else above
+
+
+PROJECT_ROOT = project_root(Path(__file__).parent, os.environ.get(ENV_ROOT))
 CONFIG_PATH = PROJECT_ROOT / "config" / "wake_words.yaml"
 DATA_DIR = PROJECT_ROOT / "data"
 DB_PATH = DATA_DIR / "app.db"
@@ -34,21 +43,7 @@ CSV_HEADERS = [
 ]
 
 
-@lru_cache
 def load_config(path: Path | None = None) -> dict[str, Any]:
-    cfg_path = path or CONFIG_PATH
-    with open(cfg_path, encoding="utf-8") as f:
+    """The seed reads the YAML once, here; nothing else opens it."""
+    with open(path or CONFIG_PATH, encoding="utf-8") as f:
         return yaml.safe_load(f)
-
-
-def get_settings() -> dict[str, Any]:
-    cfg = load_config()
-    return {
-        "project_root": str(PROJECT_ROOT),
-        "sample_rate": int(cfg["output"]["sample_rate"]),
-        "channels": int(cfg["output"]["channels"]),
-        "categories": cfg["categories"],
-        "augmentations": cfg["augmentations"],
-        "quality_check": cfg["quality_check"],
-        "history_limit": int(cfg["ui"]["history_limit"]),
-    }

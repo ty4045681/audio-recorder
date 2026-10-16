@@ -19,6 +19,12 @@ _ERROR_STATUS = {
     "publish_busy": 409,
     "unknown_category": 422,
     "empty_item_text": 422,
+    "category_config_mismatch": 422,
+    "invalid_duration_range": 422,
+    "invalid_quality_thresholds": 422,
+    "unknown_aug_method": 422,
+    "recipe_not_allowed": 422,
+    "invalid_aug_params": 422,
 }
 
 
@@ -41,7 +47,9 @@ def create_task(
     db: Session = Depends(get_db),
 ):
     try:
-        return tasks_svc.create_task(db, title=body.title, items=body.items)
+        return tasks_svc.create_task(
+            db, title=body.title, items=body.items, config=body.config
+        )
     except tasks_svc.TaskError as exc:
         raise _http_error(exc) from exc
 
@@ -66,7 +74,9 @@ def update_task(
     db: Session = Depends(get_db),
 ):
     try:
-        return tasks_svc.update_task(db, task_id, title=body.title, items=body.items)
+        return tasks_svc.update_task(
+            db, task_id, title=body.title, items=body.items, config=body.config
+        )
     except tasks_svc.TaskError as exc:
         raise _http_error(exc) from exc
 

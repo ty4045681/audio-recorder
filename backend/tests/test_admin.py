@@ -6,57 +6,10 @@ import io
 import zipfile
 from datetime import datetime
 
-import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-from app.core.config import CONFIG_PATH
 from app.core.settings import get_app_settings
-from app.db.models import Base
 from app.db import repository as repo
-from app.db.session import get_db
-from app.main import app
-
-
-@pytest.fixture
-def db():
-    engine = create_engine(
-        "sqlite://",
-        connect_args={"check_same_thread": False},
-        poolclass=StaticPool,
-    )
-    Base.metadata.create_all(engine)
-    Session = sessionmaker(bind=engine)
-    session = Session()
-    yield session
-    session.close()
-
-
-@pytest.fixture
-def client(db):
-    def _override():
-        yield db
-
-    app.dependency_overrides[get_db] = _override
-    with TestClient(app) as c:
-        yield c
-    app.dependency_overrides.clear()
-
-
-@pytest.fixture
-def speaker(db):
-    sp = repo.create_speaker(
-        db,
-        name="Alice",
-        gender="female",
-        age="26~35",
-        env="办公室",
-        mic_dist="中 (15-25cm)",
-    )
-    db.commit()
-    return sp
 
 
 def _auth_header(client: TestClient) -> dict[str, str]:
@@ -223,33 +176,139 @@ def test_export_zip(client, db, speaker, tmp_path, monkeypatch):
     assert "recording_info.csv" in names
 
 
-def test_config_put_invalid(client):
+def test_admin_settings_round_trip(client):
+    assert client.get("/api/v1/admin/settings").status_code == 401
     headers = _auth_header(client)
-    res = client.put(
-        "/api/v1/admin/config/raw",
+    assert client.get("/api/v1/admin/settings", headers=headers).json() == {
+        "sample_rate": 16000,
+        "channels": 1,
+        "bit_depth": 16,
+        "history_limit": 8,
+    }
+
+    saved = client.put(
+        "/api/v1/admin/settings",
         headers=headers,
-        json={"content": "not: valid: yaml: ["},
+        json={"sample_rate": 8000, "channels": 2, "bit_depth": 24, "history_limit": 20},
     )
-    assert res.status_code == 400
+    assert saved.status_code == 200
+    assert saved.json() == {
+        "sample_rate": 8000,
+        "channels": 2,
+        "bit_depth": 24,
+        "history_limit": 20,
+    }
+    assert client.get("/api/v1/admin/settings", headers=headers).json() == saved.json()
+    public = client.get("/api/v1/config").json()
+    assert (public["sample_rate"], public["history_limit"]) == (8000, 20)
 
 
-def test_config_get_put(client, tmp_path, monkeypatch):
-    cfg = tmp_path / "wake_words.yaml"
-    original = CONFIG_PATH.read_text(encoding="utf-8")
-    cfg.write_text(original, encoding="utf-8")
-    backup_dir = tmp_path / "backups"
-    monkeypatch.setattr("app.api.v1.admin.config.CONFIG_PATH", cfg)
-    monkeypatch.setattr("app.api.v1.admin.config.BACKUP_DIR", backup_dir)
+# --- task filter: a take is attributed through task_item_id, and a null one is in no task ---
 
+
+def _task_with_item(db, make_config, title: str, *, repeats: int = 1, category: str = "positive"):
+    task = repo.create_task(
+        db,
+        title=title,
+        items=[repo.TaskItemSpec(category=category, text="Hello world", repeats=repeats)],
+        config=make_config(category),
+    )
+    return task, repo.task_items(db, task.id)[0]
+
+
+def _original(
+    db,
+    speaker_id: int,
+    *,
+    task_item_id: int | None,
+    recorded_at: datetime,
+):
+    return repo.insert_recording(
+        db,
+        speaker_id=speaker_id,
+        task_item_id=task_item_id,
+        group_id=f"grp-{speaker_id}-{recorded_at.timestamp()}",
+        category="positive",
+        wake_word="Hello world",
+        is_original=True,
+        aug_type="orig",
+        aug_params="",
+        orig_path="record_data/probe.wav",
+        file_path="record_data/probe.wav",
+        duration=1.0,
+        peak_dbfs=-6.0,
+        rms_dbfs=-20.0,
+        recorded_at=recorded_at,
+    )
+
+
+def test_stats_task_filter_excludes_unattributed_recordings(client, db, speaker, make_config):
     headers = _auth_header(client)
-    res = client.get("/api/v1/admin/config/raw", headers=headers)
-    assert res.status_code == 200
-    assert "categories" in res.json()["content"]
+    task_a, item_a = _task_with_item(db, make_config, "Task A", repeats=2)
+    task_b, item_b = _task_with_item(db, make_config, "Task B", repeats=5)
+    _original(db, speaker.id, task_item_id=item_a.id, recorded_at=datetime(2026, 1, 1, 12, 0, 0))
+    _original(db, speaker.id, task_item_id=item_b.id, recorded_at=datetime(2026, 1, 2, 12, 0, 0))
+    _original(db, speaker.id, task_item_id=None, recorded_at=datetime(2026, 1, 3, 12, 0, 0))
+    db.commit()
 
-    res2 = client.put(
-        "/api/v1/admin/config/raw",
-        headers=headers,
-        json={"content": original},
+    every = client.get("/api/v1/admin/stats", headers=headers).json()
+    a = client.get(f"/api/v1/admin/stats?task_id={task_a.id}", headers=headers).json()
+    b = client.get(f"/api/v1/admin/stats?task_id={task_b.id}", headers=headers).json()
+
+    assert every["original_count"] == 3
+    assert every["category_counts"]["positive"] == 3
+    assert every["qc"]["total_originals"] == 3
+
+    assert a["original_count"] == 1
+    assert b["original_count"] == 1
+    assert a["category_counts"]["positive"] == 1
+    assert b["category_counts"]["positive"] == 1
+    assert a["qc"]["total_originals"] == 1
+    assert b["qc"]["total_originals"] == 1
+    assert every["original_count"] - a["original_count"] - b["original_count"] == 1
+
+    assert a["completion"]["positive"]["target"] == 2
+    assert b["completion"]["positive"]["target"] == 5
+    assert a["top_speakers"] == [{"name": "Alice", "count": 1}]
+    assert b["top_speakers"] == [{"name": "Alice", "count": 1}]
+    assert every["top_speakers"] == [{"name": "Alice", "count": 3}]
+
+
+def test_speakers_task_filter_excludes_unattributed_recordings(client, db, speaker, make_config):
+    headers = _auth_header(client)
+    task, item = _task_with_item(db, make_config, "Task A")
+    _original(db, speaker.id, task_item_id=item.id, recorded_at=datetime(2026, 1, 1, 12, 0, 0))
+    _original(db, speaker.id, task_item_id=None, recorded_at=datetime(2026, 2, 2, 12, 0, 0))
+    legacy = repo.create_speaker(
+        db, name="Legacy Speaker", gender="male", age="26~35", env="office", mic_dist="near"
     )
-    assert res2.status_code == 200
-    assert backup_dir.exists()
+    _original(db, legacy.id, task_item_id=None, recorded_at=datetime(2026, 3, 3, 12, 0, 0))
+    db.commit()
+
+    every = client.get("/api/v1/admin/speakers?limit=100", headers=headers).json()
+    scoped = client.get(f"/api/v1/admin/speakers?task_id={task.id}&limit=100", headers=headers).json()
+
+    assert every["total"] == 2
+    assert {s["name"] for s in every["items"]} == {"Alice", "Legacy Speaker"}
+
+    assert scoped["total"] == 1
+    assert [s["name"] for s in scoped["items"]] == ["Alice"]
+    assert scoped["items"][0]["last_recorded_at"] == "2026-01-01T12:00:00"
+    assert scoped["items"][0]["progress"] == {"positive": {"done": 1, "total": 1}}
+
+
+def test_speaker_progress_is_scoped_to_the_named_task(client, db, speaker, make_config):
+    headers = _auth_header(client)
+    task_a, item_a = _task_with_item(db, make_config, "Task A", repeats=4)
+    task_b, item_b = _task_with_item(db, make_config, "Task B", repeats=2)
+    _original(db, speaker.id, task_item_id=item_a.id, recorded_at=datetime(2026, 1, 1, 12, 0, 0))
+    _original(db, speaker.id, task_item_id=item_b.id, recorded_at=datetime(2026, 1, 2, 12, 0, 0))
+    _original(db, speaker.id, task_item_id=item_b.id, recorded_at=datetime(2026, 1, 3, 12, 0, 0))
+    db.commit()
+
+    a = client.get(f"/api/v1/admin/speakers?task_id={task_a.id}", headers=headers).json()
+    b = client.get(f"/api/v1/admin/speakers?task_id={task_b.id}", headers=headers).json()
+
+    assert a["items"][0]["progress"] == {"positive": {"done": 1, "total": 4}}
+    assert b["items"][0]["progress"] == {"positive": {"done": 2, "total": 2}}
+

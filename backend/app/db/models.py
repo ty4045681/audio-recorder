@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Literal
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     CheckConstraint,
     DateTime,
@@ -19,6 +20,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+
+from app.schemas.config import (
+    DEFAULT_BIT_DEPTH,
+    DEFAULT_CHANNELS,
+    DEFAULT_HISTORY_LIMIT,
+    DEFAULT_SAMPLE_RATE,
+)
 
 TaskStatus = Literal["draft", "published", "archived"]
 TASK_DRAFT: TaskStatus = "draft"
@@ -76,6 +84,8 @@ class RecordingTask(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default=TASK_DRAFT)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     published_at: Mapped[datetime | None] = mapped_column(DateTime)
+    config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    config_version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     items: Mapped[list[RecordingTaskItem]] = relationship(
         back_populates="task",
@@ -99,6 +109,21 @@ class RecordingTaskItem(Base):
     sample_audio: Mapped[str | None] = mapped_column(String(512))
 
     task: Mapped[RecordingTask] = relationship(back_populates="items")
+
+
+SITE_SETTINGS_ID = 1
+
+
+class SiteSettings(Base):
+    """One row, id 1. The values the recorder and the public config read."""
+
+    __tablename__ = "site_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    sample_rate: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_SAMPLE_RATE)
+    channels: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_CHANNELS)
+    bit_depth: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_BIT_DEPTH)
+    history_limit: Mapped[int] = mapped_column(Integer, nullable=False, default=DEFAULT_HISTORY_LIMIT)
 
 
 class Recording(Base):

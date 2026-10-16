@@ -15,7 +15,7 @@ import soundfile as sf
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
-from app.core.config import PROJECT_ROOT, RECORD_DATA_DIR, get_settings
+from app.core.config import PROJECT_ROOT, RECORD_DATA_DIR
 from app.db import repository as repo
 from app.db.models import Speaker
 from app.augmentation import adapter as aug_adapter
@@ -45,24 +45,21 @@ def category_dir(category: str, wake_word: str, name: str, gender: str, age: str
     )
 
 
-def load_audio_bytes(data: bytes) -> np.ndarray:
-    sr = get_settings()["sample_rate"]
+def load_audio_bytes(data: bytes, sample_rate: int) -> np.ndarray:
     import io
 
-    y, _ = librosa.load(io.BytesIO(data), sr=sr, mono=True)
+    y, _ = librosa.load(io.BytesIO(data), sr=sample_rate, mono=True)
     return y.astype(np.float32)
 
 
-def load_audio_path(path: str | Path) -> np.ndarray:
-    sr = get_settings()["sample_rate"]
-    y, _ = librosa.load(str(path), sr=sr, mono=True)
+def load_audio_path(path: str | Path, sample_rate: int) -> np.ndarray:
+    y, _ = librosa.load(str(path), sr=sample_rate, mono=True)
     return y.astype(np.float32)
 
 
-def save_wav(y: np.ndarray, path: Path) -> None:
-    sr = get_settings()["sample_rate"]
+def save_wav(y: np.ndarray, path: Path, sample_rate: int) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    sf.write(str(path), y, sr, subtype="PCM_16")
+    sf.write(str(path), y, sample_rate, subtype="PCM_16")
 
 
 class RecordingResult:
@@ -92,7 +89,7 @@ def submit_record(
     audio_path: str | Path | None = None,
     category: str,
     wake_word: str,
-    task_item_id: int | None = None,
+    task_item_id: int,
 ) -> RecordingResult:
     name = (speaker.name or "").strip()
     wake_word = (wake_word or "").strip()
@@ -103,6 +100,12 @@ def submit_record(
     if not name or not category or not wake_word:
         return RecordingResult(success=False, code="record.error.missing_info")
 
+    config = repo.task_item_config(db, task_item_id)
+    if config is None:
+        return RecordingResult(success=False, code="record.error.task_item_not_found")
+
+    sample_rate = repo.get_site_settings(db).sample_rate
+
     # A publish that commits while this take holds only a read snapshot kills the insert below.
     try:
         tasks_svc.acquire_write_lock(db)
@@ -112,15 +115,15 @@ def submit_record(
 
     try:
         if audio_data:
-            y = load_audio_bytes(audio_data)
+            y = load_audio_bytes(audio_data, sample_rate)
         else:
-            y = load_audio_path(audio_path)  # type: ignore[arg-type]
+            y = load_audio_path(audio_path, sample_rate)  # type: ignore[arg-type]
     except Exception as e:
         db.rollback()
         log.warning("[SUBMIT READ FAIL] %s", e)
         return RecordingResult(success=False, code="record.error.read_failed")
 
-    ok, errors, stats = qc.quality_check(y, category)
+    ok, errors, stats = qc.quality_check(y, config, category, sample_rate)
     if not ok:
         db.rollback()
         log.info("[QC FAIL] name=%s cat=%s text=%s stats=%s", name, category, wake_word, stats)
@@ -141,13 +144,13 @@ def submit_record(
     orig_path_abs = out_dir / orig_filename
 
     written_paths: list[Path] = []
-    aug_tasks = plan_all_augmentations(category)
+    aug_tasks = plan_all_augmentations(config, category)
     librosa_n = sum(1 for t in aug_tasks if t.engine == "librosa")
     audio_aug_n = sum(1 for t in aug_tasks if t.engine == "audio_aug")
-    sr = get_settings()["sample_rate"]
+    sr = sample_rate
 
     try:
-        save_wav(y, orig_path_abs)
+        save_wav(y, orig_path_abs, sr)
         written_paths.append(orig_path_abs)
         orig_path_rel = orig_path_abs.relative_to(PROJECT_ROOT).as_posix()
 
@@ -156,16 +159,21 @@ def submit_record(
         def _run_one(task: AugTask):
             try:
                 if task.engine == "librosa":
-                    y_aug = librosa_aug.apply_transforms(y, task.transforms or [])
+                    y_aug = librosa_aug.apply_transforms(
+                        y,
+                        task.transforms or [],
+                        clip_after_volume=config.clip_after_volume,
+                        sample_rate=sr,
+                    )
                     out_name = f"aug__{task.tag}__{base_name}.wav"
                 else:
                     pcm = aug_adapter.float_to_pcm(y, sr)
                     result = aa_registry.apply(task.method or "", pcm, dict(task.params or {}))
                     y_aug = aug_adapter.pcm_to_float(result)
                     out_name = f"aug__{task.tag}__{base_name}.wav"
-                s = qc.measure(y_aug)
+                s = qc.measure(y_aug, sr)
                 out_path = out_dir / out_name
-                save_wav(y_aug, out_path)
+                save_wav(y_aug, out_path, sr)
                 return (task.aug_type, task.aug_params, out_path, s, None)
             except Exception as e:
                 return (task.aug_type, task.aug_params, None, None, str(e))  # type: ignore[return-value]

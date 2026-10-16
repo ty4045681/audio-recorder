@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Callable
 
+import numpy as np
+
 from app.augmentation.audio_aug.pcm import Pcm16Wav
 from app.augmentation.audio_aug.transforms import (
     amp_distortion,
@@ -37,3 +39,13 @@ def apply(method: str, wav: Pcm16Wav, params: dict[str, Any]) -> Pcm16Wav:
     if fn is None:
         raise ValueError(f"unknown audio_aug method: {method}")
     return fn(wav, params)
+
+
+def validate_params(method: str, params: dict[str, Any], sample_rate: int) -> None:
+    """The transform is the schema; run its own parsing rules against a probe buffer."""
+    fn = METHOD_REGISTRY.get(method)
+    if fn is None:
+        raise ValueError(f"unknown audio_aug method: {method}")
+    frames = max(1, int(sample_rate * 0.25))
+    probe = Pcm16Wav(channels=1, sample_rate=sample_rate, samples=np.zeros((frames, 1)))
+    fn(probe, params)

@@ -27,6 +27,7 @@ def _parse_filters(
     date_from: date | None = None,
     date_to: date | None = None,
     search: str | None = None,
+    task_id: int | None = None,
 ) -> repo.RecordingFilters:
     return repo.RecordingFilters(
         category=category,
@@ -36,6 +37,7 @@ def _parse_filters(
         date_from=date_from,
         date_to=date_to,
         search=search,
+        task_id=task_id,
     )
 
 
@@ -52,6 +54,7 @@ def list_recordings(
     date_from: date | None = None,
     date_to: date | None = None,
     search: str | None = None,
+    task_id: int | None = None,
 ):
     filters = _parse_filters(
         category=category,
@@ -61,6 +64,7 @@ def list_recordings(
         date_from=date_from,
         date_to=date_to,
         search=search,
+        task_id=task_id,
     )
     rows = repo.query_recordings(db, filters, offset=offset, limit=limit)
     total = repo.count_recordings(db, filters)

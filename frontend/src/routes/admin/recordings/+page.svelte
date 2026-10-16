@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { adminApi, fetchAudioBlobUrl, type AdminRecordingItem } from '$lib/api/admin';
 	import { t, type MessageKey } from '$lib/i18n';
@@ -7,7 +8,10 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Select } from '$lib/components/ui/select/index.js';
+	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import { Badge } from '$lib/components/ui/badge/index.js';
+	import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
+	import { taskScope } from '$lib/stores/taskScope';
 	import {
 		Table,
 		TableBody,
@@ -41,7 +45,7 @@
 
 	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
-	async function load() {
+	async function load(taskId: number | null = get(taskScope)) {
 		loading = true;
 		try {
 			const res = await adminApi.getRecordings({
@@ -52,7 +56,8 @@
 				wake_word: wakeWord.trim() || undefined,
 				is_original: originalsOnly ? true : undefined,
 				date_from: dateFrom || undefined,
-				date_to: dateTo || undefined
+				date_to: dateTo || undefined,
+				task_id: taskId ?? undefined
 			});
 			items = res.items;
 			total = res.total;
@@ -60,6 +65,12 @@
 			loading = false;
 		}
 	}
+
+	$effect(() => {
+		const taskId = $taskScope;
+		offset = 0;
+		untrack(() => void load(taskId));
+	});
 
 	async function play(rec: AdminRecordingItem) {
 		if (audioSrc) URL.revokeObjectURL(audioSrc);
@@ -89,10 +100,11 @@
 <svelte:head><title>{$t('admin.recordings.title')}</title></svelte:head>
 
 <div class="space-y-4">
+	<TaskFilterBanner />
 	<h1 class="text-2xl font-semibold">{$t('admin.recordings.title')}</h1>
 
 	<Card.Card>
-		<Card.CardContent class="grid gap-3 pt-6 sm:grid-cols-2 lg:grid-cols-4">
+		<Card.CardContent class="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
 			<Select
 				bind:value={category}
 				items={categoryItems}
@@ -106,10 +118,7 @@
 			<Input bind:value={wakeWord} placeholder={$t('admin.recordings.wake_word')} />
 			<Input bind:value={dateFrom} type="date" />
 			<Input bind:value={dateTo} type="date" />
-			<label class="flex items-center gap-2 text-sm">
-				<input type="checkbox" bind:checked={originalsOnly} />
-				{$t('admin.recordings.originals_only')}
-			</label>
+			<Checkbox bind:checked={originalsOnly} label={$t('admin.recordings.originals_only')} />
 			<Button onclick={() => { offset = 0; load(); }}>{$t('admin.recordings.filter')}</Button>
 		</Card.CardContent>
 	</Card.Card>
@@ -119,7 +128,7 @@
 	{/if}
 
 	<Card.Card>
-		<Card.CardContent class="pt-6">
+		<Card.CardContent>
 			{#if loading}
 				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}

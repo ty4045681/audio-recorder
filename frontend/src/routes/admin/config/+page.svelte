@@ -1,65 +1,93 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
-	import { adminApi } from '$lib/api/admin';
-	import { t } from '$lib/i18n';
+	import { adminApi, type SiteSettings } from '$lib/api/admin';
+	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
+	import { Input } from '$lib/components/ui/input/index.js';
 
-	let content = $state('');
-	let path = $state('');
+	const FIELDS: { key: keyof SiteSettings; id: string; label: MessageKey }[] = [
+		{ key: 'sample_rate', id: 'settings-sample_rate', label: 'admin.settings.sample_rate' },
+		{ key: 'channels', id: 'settings-channels', label: 'admin.settings.channels' },
+		{ key: 'bit_depth', id: 'settings-bit_depth', label: 'admin.settings.bit_depth' },
+		{ key: 'history_limit', id: 'settings-history_limit', label: 'admin.settings.history_limit' }
+	];
+
+	let settings = $state<SiteSettings>({
+		sample_rate: 16000,
+		channels: 1,
+		bit_depth: 16,
+		history_limit: 8
+	});
 	let loading = $state(true);
 	let saving = $state(false);
 
 	onMount(async () => {
 		try {
-			const res = await adminApi.getConfigRaw();
-			content = res.content;
-			path = res.path;
+			settings = await adminApi.getSettings();
 		} catch (e) {
-			toast.error(e instanceof Error ? e.message : $t('admin.common.load_failed'));
+			toast.error(readError(e, 'admin.common.load_failed'));
 		} finally {
 			loading = false;
 		}
 	});
 
+	function readError(e: unknown, fallback: 'admin.common.load_failed' | 'admin.common.save_failed') {
+		return e instanceof Error && e.message ? e.message : $t(fallback);
+	}
+
+	function write(key: keyof SiteSettings, raw: string) {
+		const text = raw.trim();
+		if (text === '') return;
+		const value = Number(text);
+		if (Number.isFinite(value)) settings[key] = Math.trunc(value);
+	}
+
 	async function save() {
 		saving = true;
 		try {
-			const res = await adminApi.putConfigRaw(content);
-			content = res.content;
-			toast.success($t('admin.config.saved'));
+			settings = await adminApi.putSettings(settings);
+			toast.success($t('admin.settings.saved'));
 		} catch (e) {
-			toast.error(e instanceof Error ? e.message : $t('admin.common.save_failed'));
+			toast.error(readError(e, 'admin.common.save_failed'));
 		} finally {
 			saving = false;
 		}
 	}
 </script>
 
-<svelte:head><title>{$t('admin.config.title')}</title></svelte:head>
+<svelte:head><title>{$t('admin.settings.title')}</title></svelte:head>
 
-<div class="space-y-4">
+<div class="space-y-4" id="settings-page">
 	<div class="flex items-center justify-between">
-		<h1 class="text-2xl font-semibold">{$t('admin.config.title')}</h1>
-		<Button onclick={save} disabled={saving || loading}>
-			{saving ? $t('admin.config.saving') : $t('admin.config.save')}
+		<h1 class="text-2xl font-semibold">{$t('admin.settings.title')}</h1>
+		<Button id="settings-save" onclick={save} disabled={saving || loading}>
+			{saving ? $t('admin.settings.saving') : $t('admin.settings.save')}
 		</Button>
 	</div>
 
 	<Card.Card>
 		<Card.CardHeader>
-			<Card.CardDescription>{path}</Card.CardDescription>
+			<Card.CardDescription>{$t('admin.settings.hint')}</Card.CardDescription>
 		</Card.CardHeader>
 		<Card.CardContent>
 			{#if loading}
 				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}
-				<textarea
-					bind:value={content}
-					class="border-input bg-background min-h-[480px] w-full rounded-md border p-3 font-mono text-xs leading-relaxed"
-					spellcheck="false"
-				></textarea>
+				<div class="grid gap-4 sm:grid-cols-2" id="settings-form">
+					{#each FIELDS as field (field.key)}
+						<label class="grid gap-1.5" for={field.id}>
+							<span class="text-sm font-medium">{$t(field.label)}</span>
+							<Input
+								id={field.id}
+								type="number"
+								value={String(settings[field.key])}
+								oninput={(event) => write(field.key, event.currentTarget.value)}
+							/>
+						</label>
+					{/each}
+				</div>
 			{/if}
 		</Card.CardContent>
 	</Card.Card>

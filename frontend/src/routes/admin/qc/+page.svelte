@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { BarChart } from 'layerchart';
+	import { untrack } from 'svelte';
+	import { BarChart, defaultChartPadding } from 'layerchart';
 	import { adminApi, fetchAudioBlobUrl, type AdminStatsResponse } from '$lib/api/admin';
-	import { t, type MessageKey } from '$lib/i18n';
+	import { directionFor, locale, t, type MessageKey } from '$lib/i18n';
+	import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
+	import { taskScope } from '$lib/stores/taskScope';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import * as Chart from '$lib/components/ui/chart/index.js';
@@ -22,27 +24,54 @@
 
 	const catLabel = (id: string) => $t(`category.${id}` as MessageKey);
 
-	const valueChartConfig = $derived({
-		value: { label: $t('admin.chart.count'), color: 'hsl(168 55% 27%)' }
+	/** LayerChart places its y-axis on the physical left unless told otherwise. */
+	const rtl = $derived(directionFor($locale) === 'rtl');
+	const yAxisPlacement = $derived<'left' | 'right'>(rtl ? 'right' : 'left');
+
+	const valueConfig = $derived({
+		value: { label: $t('admin.chart.count'), color: Chart.ink.lead }
 	} satisfies Chart.ChartConfig);
 
 	const valueSeries = $derived([
 		{
 			key: 'value',
-			label: valueChartConfig.value.label,
-			color: valueChartConfig.value.color
+			label: valueConfig.value.label,
+			color: valueConfig.value.color
 		}
 	]);
 
-	onMount(async () => {
+	/** Room under the plot for the tick labels and the unit label that follows them. */
+	const histogramPadding = $derived({ ...defaultChartPadding(), bottom: 36 });
+
+	const secondsProps = $derived(
+		Chart.barProps(
+			Chart.plainAxis({ label: $t('admin.chart.axis_seconds'), labelPlacement: 'end' as const }),
+			Chart.gridAxis({ placement: yAxisPlacement })
+		)
+	);
+
+	const dbfsProps = $derived(
+		Chart.barProps(
+			Chart.plainAxis({ label: $t('admin.chart.axis_dbfs'), labelPlacement: 'end' as const }),
+			Chart.gridAxis({ placement: yAxisPlacement })
+		)
+	);
+
+	async function load(taskId: number | null) {
 		loading = true;
 		try {
-			stats = await adminApi.getStats();
+			stats = await adminApi.getStats({ task_id: taskId ?? undefined });
+			error = '';
 		} catch (e) {
 			error = e instanceof Error ? e.message : $t('admin.common.load_failed');
 		} finally {
 			loading = false;
 		}
+	}
+
+	$effect(() => {
+		const taskId = $taskScope;
+		untrack(() => void load(taskId));
 	});
 
 	const durationData = $derived(
@@ -75,6 +104,8 @@
 <svelte:head><title>{$t('admin.qc.title')}</title></svelte:head>
 
 <div class="space-y-4">
+	<TaskFilterBanner />
+
 	<h1 class="text-2xl font-semibold">{$t('admin.qc.title')}</h1>
 
 	{#if loading}
@@ -88,12 +119,23 @@
 					<Card.CardTitle class="text-base">{$t('admin.chart.duration_hist')}</Card.CardTitle>
 				</Card.CardHeader>
 				<Card.CardContent class="h-56">
-					<Chart.Container config={valueChartConfig} class="aspect-auto h-full min-h-[180px] w-full">
-						<BarChart data={durationData} x="label" axis="x" series={valueSeries}>
-							{#snippet tooltip()}
-								<Chart.Tooltip />
-							{/snippet}
-						</BarChart>
+					<Chart.Container config={valueConfig} class="aspect-auto h-full min-h-[180px] w-full">
+						{#if Chart.isBlank(durationData, (d) => d.value)}
+							<Chart.Empty label={$t('admin.common.no_data')} />
+						{:else}
+							<BarChart
+								data={durationData}
+								x="label"
+								series={valueSeries}
+								padding={histogramPadding}
+								grid={false}
+								props={secondsProps}
+							>
+								{#snippet tooltip()}
+									<Chart.Tooltip />
+								{/snippet}
+							</BarChart>
+						{/if}
 					</Chart.Container>
 				</Card.CardContent>
 			</Card.Card>
@@ -102,26 +144,48 @@
 					<Card.CardTitle class="text-base">{$t('admin.qc.peak_hist')}</Card.CardTitle>
 				</Card.CardHeader>
 				<Card.CardContent class="h-56">
-					<Chart.Container config={valueChartConfig} class="aspect-auto h-full min-h-[180px] w-full">
-						<BarChart data={peakData} x="label" axis="x" series={valueSeries}>
-							{#snippet tooltip()}
-								<Chart.Tooltip />
-							{/snippet}
-						</BarChart>
+					<Chart.Container config={valueConfig} class="aspect-auto h-full min-h-[180px] w-full">
+						{#if Chart.isBlank(peakData, (d) => d.value)}
+							<Chart.Empty label={$t('admin.common.no_data')} />
+						{:else}
+							<BarChart
+								data={peakData}
+								x="label"
+								series={valueSeries}
+								padding={histogramPadding}
+								grid={false}
+								props={dbfsProps}
+							>
+								{#snippet tooltip()}
+									<Chart.Tooltip />
+								{/snippet}
+							</BarChart>
+						{/if}
 					</Chart.Container>
 				</Card.CardContent>
 			</Card.Card>
 			<Card.Card>
 				<Card.CardHeader>
-					<Card.CardTitle class="text-base">RMS dBFS</Card.CardTitle>
+					<Card.CardTitle class="text-base">{$t('admin.qc.rms_hist')}</Card.CardTitle>
 				</Card.CardHeader>
 				<Card.CardContent class="h-56">
-					<Chart.Container config={valueChartConfig} class="aspect-auto h-full min-h-[180px] w-full">
-						<BarChart data={rmsData} x="label" axis="x" series={valueSeries}>
-							{#snippet tooltip()}
-								<Chart.Tooltip />
-							{/snippet}
-						</BarChart>
+					<Chart.Container config={valueConfig} class="aspect-auto h-full min-h-[180px] w-full">
+						{#if Chart.isBlank(rmsData, (d) => d.value)}
+							<Chart.Empty label={$t('admin.common.no_data')} />
+						{:else}
+							<BarChart
+								data={rmsData}
+								x="label"
+								series={valueSeries}
+								padding={histogramPadding}
+								grid={false}
+								props={dbfsProps}
+							>
+								{#snippet tooltip()}
+									<Chart.Tooltip />
+								{/snippet}
+							</BarChart>
+						{/if}
 					</Chart.Container>
 				</Card.CardContent>
 			</Card.Card>
@@ -132,11 +196,13 @@
 				<Card.CardTitle class="text-base">{$t('admin.qc.thresholds')}</Card.CardTitle>
 			</Card.CardHeader>
 			<Card.CardContent class="text-sm">
-				<p>{$t('admin.qc.peak_max', { value: stats.qc.quality_check.max_peak_dbfs })}</p>
-				<p>{$t('admin.qc.rms_min', { value: stats.qc.quality_check.min_rms_dbfs })}</p>
-				<p class="text-muted-foreground mt-2">
-					{$t('admin.qc.originals_total', { total: stats.qc.total_originals })}
-				</p>
+				<div class="grid gap-x-8 gap-y-3 sm:grid-cols-3">
+					<p>{$t('admin.qc.peak_max', { value: stats.qc.quality_check.max_peak_dbfs })}</p>
+					<p>{$t('admin.qc.rms_min', { value: stats.qc.quality_check.min_rms_dbfs })}</p>
+					<p class="text-muted-foreground">
+						{$t('admin.qc.originals_total', { total: stats.qc.total_originals })}
+					</p>
+				</div>
 			</Card.CardContent>
 		</Card.Card>
 
@@ -158,7 +224,7 @@
 							<TableHead>{$t('admin.col.word')}</TableHead>
 							<TableHead>{$t('admin.col.duration')}</TableHead>
 							<TableHead>{$t('admin.col.peak')}</TableHead>
-							<TableHead>RMS</TableHead>
+							<TableHead>{$t('admin.col.rms')}</TableHead>
 							<TableHead></TableHead>
 						</TableRow>
 					</TableHeader>

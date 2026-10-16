@@ -1,8 +1,10 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { adminApi, type AdminSpeakerItem } from '$lib/api/admin';
 	import { api, type Choice } from '$lib/api/client';
 	import { t, type MessageKey } from '$lib/i18n';
+	import TaskFilterBanner from '$lib/components/TaskFilterBanner.svelte';
+	import { taskScope } from '$lib/stores/taskScope';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import {
@@ -34,12 +36,13 @@
 		return hit ? $t(hit.key) : value;
 	}
 
-	async function load() {
+	async function load(taskId: number | null) {
 		loading = true;
 		try {
 			const res = await adminApi.getSpeakers({
 				limit: 100,
-				search: search.trim() || undefined
+				search: search.trim() || undefined,
+				task_id: taskId ?? undefined
 			});
 			items = res.items;
 			total = res.total;
@@ -48,26 +51,32 @@
 		}
 	}
 
+	$effect(() => {
+		const taskId = $taskScope;
+		untrack(() => void load(taskId));
+	});
+
 	onMount(async () => {
 		const config = await api.getConfig();
 		choices.gender = config.gender_choices;
 		choices.age = config.age_choices;
 		choices.env = config.env_choices;
 		choices.mic_dist = config.mic_dist_choices;
-		await load();
 	});
 </script>
 
 <svelte:head><title>{$t('admin.speakers.title')}</title></svelte:head>
 
 <div class="space-y-4">
+	<TaskFilterBanner />
+
 	<div class="flex items-center justify-between">
 		<h1 class="text-2xl font-semibold">{$t('admin.speakers.title')}</h1>
 		<p class="text-muted-foreground text-sm">{$t('admin.speakers.count', { total })}</p>
 	</div>
 
 	<Card.Card>
-		<Card.CardContent class="flex gap-2 pt-6">
+		<Card.CardContent class="flex gap-2">
 			<Input
 				bind:value={search}
 				placeholder={$t('admin.speakers.search_placeholder')}
@@ -76,7 +85,7 @@
 			/>
 			<button
 				class="bg-primary text-primary-foreground hover:bg-primary/90 rounded-md px-4 py-2 text-sm"
-				onclick={load}
+				onclick={() => load($taskScope)}
 			>
 				{$t('admin.speakers.search')}
 			</button>
@@ -84,7 +93,7 @@
 	</Card.Card>
 
 	<Card.Card>
-		<Card.CardContent class="pt-6">
+		<Card.CardContent>
 			{#if loading}
 				<p class="text-muted-foreground text-sm">{$t('app.loading')}</p>
 			{:else}
