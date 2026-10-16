@@ -5,6 +5,7 @@
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
+	import { cn } from '$lib/utils.js';
 	import Plus from '@lucide/svelte/icons/plus';
 	import X from '@lucide/svelte/icons/x';
 	import AudioAugEditor from '$lib/components/AudioAugEditor.svelte';
@@ -176,6 +177,7 @@
 
 		{#each categories as category (category)}
 			{@const block = config.categories[category]}
+			{@const locked = !block.augment}
 			<fieldset class="rounded-md border p-3" id={'cfg-cat-' + category}>
 				<legend class="px-1 text-sm font-medium">
 					{$t(('category.' + category) as MessageKey)}
@@ -213,30 +215,45 @@
 					/>
 				</div>
 
-				<div class="mt-3 grid gap-1">
-					<span class="text-muted-foreground text-xs font-medium">
-						{$t('admin.tasks.cfg.librosa')}
-					</span>
-					<div class="flex flex-wrap gap-3">
-						{#each LIBROSA_DIMENSIONS as dimension (dimension)}
-							<Checkbox
-								class="gap-1.5"
-								checked={block.librosa.includes(dimension)}
-								onCheckedChange={(on) => toggleDimension(block, dimension, on)}
-								label={$t(('admin.tasks.cfg.dim.' + dimension) as MessageKey)}
-							/>
-						{/each}
-					</div>
-				</div>
+				<fieldset
+					class={cn('mt-3 grid gap-3', locked && 'opacity-60')}
+					id={'cfg-augment-gate-' + category}
+					disabled={locked}
+				>
+					{#if locked}
+						<p class="text-muted-foreground text-xs">{$t('admin.tasks.cfg.augment_off')}</p>
+					{/if}
 
-				<div class="mt-3 border-t pt-3">
-					<span class="text-muted-foreground text-xs font-medium">
-						{$t('admin.tasks.cfg.audio_aug')}
-					</span>
-					<div class="mt-2">
-						<AudioAugEditor bind:methods={block.audio_aug} categoryId={category} />
+					<div class="grid gap-1">
+						<span class="text-muted-foreground text-xs font-medium">
+							{$t('admin.tasks.cfg.librosa')}
+						</span>
+						<div class="flex flex-wrap gap-3">
+							{#each LIBROSA_DIMENSIONS as dimension (dimension)}
+								<Checkbox
+									class="gap-1.5"
+									checked={block.librosa.includes(dimension)}
+									disabled={locked}
+									onCheckedChange={(on) => toggleDimension(block, dimension, on)}
+									label={$t(('admin.tasks.cfg.dim.' + dimension) as MessageKey)}
+								/>
+							{/each}
+						</div>
 					</div>
-				</div>
+
+					<div class="border-t pt-3">
+						<span class="text-muted-foreground text-xs font-medium">
+							{$t('admin.tasks.cfg.audio_aug')}
+						</span>
+						<div class="mt-2">
+							<AudioAugEditor
+								bind:methods={block.audio_aug}
+								categoryId={category}
+								disabled={locked}
+							/>
+						</div>
+					</div>
+				</fieldset>
 			</fieldset>
 		{/each}
 	</fieldset>

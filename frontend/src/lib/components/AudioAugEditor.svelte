@@ -20,10 +20,12 @@
 
 	let {
 		methods = $bindable(),
-		categoryId
+		categoryId,
+		disabled = false
 	}: {
 		methods: Partial<Record<AudioAugMethod, AudioAugParamSet[]>>;
 		categoryId: string;
+		disabled?: boolean;
 	} = $props();
 
 	let pending = $state('');
@@ -81,6 +83,7 @@
 				id={idPrefix + '-' + field.key}
 				type="number"
 				class="h-9"
+				disabled={disabled}
 				value={String(set[field.key] ?? '')}
 				oninput={(event) => writeField(set, field, event.currentTarget.value)}
 			/>
@@ -121,6 +124,7 @@
 								size="sm"
 								class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive h-6 w-6 rounded-full p-0"
 								aria-label={$t('admin.tasks.cfg.remove_set')}
+								disabled={disabled}
 								onclick={() => removeSet(schema.method, index)}
 							>
 								<X />
@@ -134,7 +138,7 @@
 						</div>
 
 						{#if foldedFields(schema.method).length > 0}
-							<details>
+							<details inert={disabled ? true : undefined}>
 								<summary class="text-muted-foreground cursor-pointer text-xs">
 									{$t('admin.tasks.cfg.advanced')}
 								</summary>
@@ -155,6 +159,7 @@
 					size="sm"
 					variant="ghost"
 					class="text-muted-foreground h-7 px-2.5"
+					disabled={disabled}
 					onclick={() => addSet(schema.method)}
 				>
 					<Plus />
@@ -165,6 +170,7 @@
 					size="sm"
 					variant="ghost"
 					class="text-muted-foreground hover:bg-destructive/10 hover:text-destructive h-7 px-2.5"
+					disabled={disabled}
 					onclick={() => delete methods[schema.method]}
 				>
 					<Trash2 />
@@ -189,7 +195,7 @@
 				id={'cfg-add-method-btn-' + categoryId}
 				size="sm"
 				variant="outline"
-				disabled={!pending}
+				disabled={disabled || !pending}
 				onclick={addMethod}
 			>
 				{$t('admin.tasks.cfg.add_method')}
