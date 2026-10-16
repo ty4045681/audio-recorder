@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { HTMLAttributes } from 'svelte/elements';
+  import type { HTMLInputAttributes } from 'svelte/elements';
   import { cn } from '$lib/utils.js';
 
   let {
@@ -7,7 +7,7 @@
     value = $bindable(''),
     type = 'text',
     ...restProps
-  }: HTMLAttributes<HTMLInputElement> & { type?: string; value?: string } = $props();
+  }: HTMLInputAttributes & { type?: string; value?: string } = $props();
 </script>
 
 <input
