@@ -16,6 +16,7 @@
 	} from '$lib/api/admin';
 	import { adoptTaskConfig, defaultTaskConfig } from '$lib/augmentation/defaults';
 	import TaskConfigEditor from '$lib/components/TaskConfigEditor.svelte';
+	import { Dropzone } from '$lib/components/ui/dropzone/index.js';
 	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -136,8 +137,9 @@ type SkippedRow = { row: number; problems: string[] };
 		[rows[index], rows[target]] = [rows[target], rows[index]];
 	}
 
+	const IMPORT_SUFFIXES = ['.xlsx', '.csv'];
+
 	let importFile = $state<File | null>(null);
-	let importInput = $state<HTMLInputElement | null>(null);
 	let importing = $state(false);
 	let importOutcome = $state<ImportOutcome | null>(null);
 	let importAdded = $state(0);
@@ -156,9 +158,8 @@ type SkippedRow = { row: number; problems: string[] };
 		return key ? $t(key) : code;
 	}
 
-	function onFilePicked(event: Event) {
-		importInput = event.currentTarget as HTMLInputElement;
-		importFile = importInput.files?.[0] ?? null;
+	function selectImportFile(file: File | null) {
+		importFile = file;
 		importOutcome = null;
 		importSkipped = [];
 	}
@@ -199,7 +200,6 @@ type SkippedRow = { row: number; problems: string[] };
 			importOutcome = outcome;
 			importAdded = appended.length;
 			importSkipped = skipped;
-			if (importInput) importInput.value = '';
 			importFile = null;
 		} catch {
 			importOutcome = { kind: 'error', code: 'import_failed' };
@@ -413,15 +413,14 @@ type SkippedRow = { row: number; problems: string[] };
 			<div class="space-y-2 rounded-md border p-3">
 				<p class="text-sm font-medium">{$t('admin.tasks.import_title')}</p>
 				<p class="text-muted-foreground text-xs">{$t('admin.tasks.import_hint')}</p>
+				<Dropzone
+					file={importFile}
+					suffixes={IMPORT_SUFFIXES}
+					disabled={importing}
+					onselect={selectImportFile}
+				/>
 				<div class="flex flex-wrap items-center gap-2">
-					<Input
-						id="task-import-file"
-						type="file"
-						accept=".xlsx,.csv"
-						class="max-w-xs"
-						onchange={onFilePicked}
-					/>
-					<Button id="task-import" variant="outline" onclick={importSheet} disabled={importing}>
+					<Button id="task-import" onclick={importSheet} disabled={importing}>
 						{importing ? $t('admin.tasks.importing') : $t('admin.tasks.import')}
 					</Button>
 					<Button
