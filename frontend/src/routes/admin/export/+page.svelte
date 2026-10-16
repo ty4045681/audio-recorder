@@ -10,14 +10,13 @@
 		type ExportCountResponse,
 		type TaskSummary
 	} from '$lib/api/admin';
+	import { CATEGORY_IDS } from '$lib/categories';
 	import { locale, t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
 	import { Input } from '$lib/components/ui/input/index.js';
 	import { Select } from '$lib/components/ui/select/index.js';
 	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
-
-	const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
 
 	let category = $state('');
 	let taskId = $state('');

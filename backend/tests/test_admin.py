@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.core.settings import get_app_settings
 from app.db import repository as repo
+from app.db.models import SiteSettings
 
 
 def _auth_header(client: TestClient) -> dict[str, str]:
@@ -176,9 +177,10 @@ def test_export_zip(client, db, speaker, tmp_path, monkeypatch):
     assert "recording_info.csv" in names
 
 
-def test_admin_settings_round_trip(client):
+def test_admin_settings_round_trip(client, db):
     assert client.get("/api/v1/admin/settings").status_code == 401
     headers = _auth_header(client)
+    assert db.get(SiteSettings, 1) is None
     assert client.get("/api/v1/admin/settings", headers=headers).json() == {
         "sample_rate": 16000,
         "channels": 1,
@@ -199,6 +201,8 @@ def test_admin_settings_round_trip(client):
         "history_limit": 20,
     }
     assert client.get("/api/v1/admin/settings", headers=headers).json() == saved.json()
+    row = db.get(SiteSettings, 1)
+    assert (row.sample_rate, row.channels, row.bit_depth, row.history_limit) == (8000, 2, 24, 20)
     public = client.get("/api/v1/config").json()
     assert (public["sample_rate"], public["history_limit"]) == (8000, 20)
 

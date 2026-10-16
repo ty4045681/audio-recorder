@@ -8,7 +8,19 @@ from pydantic import BaseModel, ConfigDict, Field
 
 LibrosaDimension = Literal["volume", "pitch", "speed"]
 
-CATEGORY_IDS: tuple[str, ...] = ("positive", "near_negative", "incomplete", "free_speech")
+CATEGORY_IDS: tuple[str, ...] = (
+    "positive",
+    "near_negative",
+    "incomplete",
+    "free_speech",
+    "explicit",
+    "vague",
+    "dialect",
+)
+
+# Categories whose item text is a free-form instruction rather than a phrase to read aloud: their
+# takes are stored under the category name instead of under a sanitized prompt.
+FREE_FORM_CATEGORIES: frozenset[str] = frozenset({"free_speech"})
 
 DEFAULT_SAMPLE_RATE = 16000
 DEFAULT_CHANNELS = 1
@@ -25,7 +37,7 @@ class CategoryConfig(BaseModel):
 
 
 class QualityConfig(BaseModel):
-    """Defaults stand in for a row migrated before the seed transcribed the YAML."""
+    """Defaults for a task row migrated before the config column existed."""
 
     min_peak_dbfs: float = -20.0
     max_peak_dbfs: float = -0.1
@@ -34,7 +46,7 @@ class QualityConfig(BaseModel):
 
 
 class TaskConfig(BaseModel):
-    """Defaults describe the empty config a migrated row holds until the seed fills it."""
+    """The empty config a row migrated before the column existed holds until the admin saves one."""
 
     volume_db: list[float] = []
     pitch_semitones: list[int] = []

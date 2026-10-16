@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { HistoryItem } from '$lib/api/client';
-  import { t, type MessageKey } from '$lib/i18n';
+  import { categoryKey } from '$lib/categories';
+  import { t } from '$lib/i18n';
 
   interface Props {
     items: HistoryItem[];
@@ -8,10 +9,9 @@
 
   let { items }: Props = $props();
 
-  const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
-
   function categoryLabel(id: string): string {
-    return CATEGORY_IDS.includes(id) ? $t(`category.${id}` as MessageKey) : id;
+    const key = categoryKey(id);
+    return key ? $t(key) : id;
   }
 </script>
 

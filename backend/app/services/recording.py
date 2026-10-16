@@ -22,6 +22,7 @@ from app.augmentation import adapter as aug_adapter
 from app.augmentation import librosa as librosa_aug
 from app.augmentation.audio_aug import registry as aa_registry
 from app.augmentation.planner import AugTask, plan_all_augmentations
+from app.schemas.config import FREE_FORM_CATEGORIES
 from app.services import quality as qc
 from app.services import tasks as tasks_svc
 
@@ -36,11 +37,20 @@ def speaker_dir_name(name: str, gender: str, age: str) -> str:
     return f"{sanitize(name)}_{sanitize(gender)}_{sanitize(age)}"
 
 
+def prompt_dir_name(category: str, wake_word: str) -> str:
+    """A free-form category has no phrase to file under, so it files under its own name."""
+    return sanitize(category) if category in FREE_FORM_CATEGORIES else sanitize(wake_word)
+
+
+def prompt_file_stem(category: str, wake_word: str) -> str:
+    return "free" if category in FREE_FORM_CATEGORIES else sanitize(wake_word)
+
+
 def category_dir(category: str, wake_word: str, name: str, gender: str, age: str) -> Path:
     return (
         RECORD_DATA_DIR
         / sanitize(category)
-        / (sanitize(wake_word) if category != "free_speech" else "free_speech")
+        / prompt_dir_name(category, wake_word)
         / speaker_dir_name(name, gender, age)
     )
 
@@ -139,7 +149,7 @@ def submit_record(
     out_dir = category_dir(category, wake_word, name, speaker.gender, speaker.age)
 
     speaker_tag = speaker_dir_name(name, speaker.gender, speaker.age)
-    base_name = f"{sanitize(wake_word) if category != 'free_speech' else 'free'}__{speaker_tag}__{group_id}"
+    base_name = f"{prompt_file_stem(category, wake_word)}__{speaker_tag}__{group_id}"
     orig_filename = f"orig__{base_name}.wav"
     orig_path_abs = out_dir / orig_filename
 

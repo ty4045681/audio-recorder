@@ -3,6 +3,7 @@
 	import { get } from 'svelte/store';
 	import { page } from '$app/stores';
 	import { adminApi, fetchAudioBlobUrl, type AdminRecordingItem } from '$lib/api/admin';
+	import { CATEGORY_IDS } from '$lib/categories';
 	import { t, type MessageKey } from '$lib/i18n';
 	import * as Card from '$lib/components/ui/card/index.js';
 	import { Button } from '$lib/components/ui/button/index.js';
@@ -20,8 +21,6 @@
 		TableHeader,
 		TableRow
 	} from '$lib/components/ui/table/index.js';
-
-	const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
 
 	let items = $state<AdminRecordingItem[]>([]);
 	let total = $state(0);

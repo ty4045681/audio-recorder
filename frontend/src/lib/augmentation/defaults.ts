@@ -46,13 +46,34 @@ export function defaultTaskConfig(): TaskConfig {
         augment: false,
         librosa: [],
         audio_aug: {}
+      },
+      explicit: {
+        duration_min: 0.5,
+        duration_max: 3.5,
+        augment: true,
+        librosa: ['volume'],
+        audio_aug: {}
+      },
+      vague: {
+        duration_min: 0.5,
+        duration_max: 3.5,
+        augment: true,
+        librosa: ['volume'],
+        audio_aug: {}
+      },
+      dialect: {
+        duration_min: 0.5,
+        duration_max: 3.5,
+        augment: true,
+        librosa: ['volume'],
+        audio_aug: {}
       }
     }
   };
 }
 /**
  * A saved task only carries the categories its rows name, so a row that switches category needs a
- * block to land in. The four known ids always have one; anything the config adds is kept.
+ * block to land in. The known ids always have one; anything the config adds is kept.
  */
 export function adoptTaskConfig(loaded: TaskConfig): TaskConfig {
   const base = defaultTaskConfig();

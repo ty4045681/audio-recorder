@@ -14,10 +14,6 @@
   const totalAll = $derived(
     Object.values(progress.categories).reduce((sum, cat) => sum + cat.total, 0)
   );
-
-  function plainText(text: string): string {
-    return text.replace(/\*\*/g, '');
-  }
 </script>
 
 <div class="card-quiet space-y-5">
@@ -27,10 +23,6 @@
       <h2 class="mt-1 font-serif text-lg font-medium text-studio-ink">{$t('record.progress.title')}</h2>
     </div>
     <span class="font-mono text-xs text-studio-muted">{totalDone}/{totalAll}</span>
-  </div>
-
-  <div class="prose-studio hidden text-xs leading-relaxed lg:block">
-    <p class="whitespace-pre-line">{plainText($t('category.legend'))}</p>
   </div>
 
   <div class="space-y-4">

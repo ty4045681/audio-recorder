@@ -6,7 +6,6 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import admin, config, export, recordings, samples, sessions, tasks
 from app.core.settings import get_app_settings
 from app.db.session import init_db
-from app.services import tasks as tasks_svc
 
 app = FastAPI(title="KWS Audio Recorder API", version="0.1.0")
 
@@ -41,7 +40,6 @@ app.include_router(admin.router, prefix=API_PREFIX)
 @app.on_event("startup")
 def on_startup():
     init_db()
-    tasks_svc.seed_published_task()
 
 
 @app.get("/health")

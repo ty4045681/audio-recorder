@@ -15,6 +15,7 @@
 		type TaskWriteBody
 	} from '$lib/api/admin';
 	import { adoptTaskConfig, defaultTaskConfig } from '$lib/augmentation/defaults';
+	import { CATEGORY_IDS } from '$lib/categories';
 	import TaskConfigEditor from '$lib/components/TaskConfigEditor.svelte';
 	import { Dropzone } from '$lib/components/ui/dropzone/index.js';
 	import { t, type MessageKey } from '$lib/i18n';
@@ -31,8 +32,6 @@
 		TableHeader,
 		TableRow
 	} from '$lib/components/ui/table/index.js';
-
-	const CATEGORY_IDS = ['positive', 'near_negative', 'incomplete', 'free_speech'];
 
 	type Row = { uid: number; category: string; text: string; repeats: string };
 

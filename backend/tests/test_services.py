@@ -23,9 +23,9 @@ def _tone(duration: float = 1.0, freq: float = 440.0, amp: float = 0.5) -> np.nd
     return (amp * np.sin(2 * np.pi * freq * t)).astype(np.float32)
 
 
-def test_quality_check_rejects_silence(seed_config):
+def test_quality_check_rejects_silence(base_config):
     y = np.zeros(16000, dtype=np.float32)
-    ok, errors, _ = qc.quality_check(y, seed_config, "positive")
+    ok, errors, _ = qc.quality_check(y, base_config, "positive")
     assert not ok
     assert [issue.model_dump() for issue in errors] == [
         {"code": "qc.peak_too_low", "params": {"peak": pytest.approx(-240.0), "min": -20.0}},
@@ -34,21 +34,21 @@ def test_quality_check_rejects_silence(seed_config):
     ]
 
 
-def test_quality_check_accepts_tone(seed_config):
+def test_quality_check_accepts_tone(base_config):
     y = _tone(duration=1.2, amp=0.3)
-    ok, errors, stats = qc.quality_check(y, seed_config, "positive")
+    ok, errors, stats = qc.quality_check(y, base_config, "positive")
     assert ok, errors
     assert stats["duration"] > 0.5
 
 
-def test_plan_augmentations_positive(seed_config):
-    tasks = aug.plan_augmentations(seed_config, "positive")
+def test_plan_augmentations_positive(base_config):
+    tasks = aug.plan_augmentations(base_config, "positive")
     assert len(tasks) == 48
     assert all(len(t) == 4 for t in tasks)
 
 
-def test_plan_augmentations_free_speech_empty(seed_config):
-    assert aug.plan_augmentations(seed_config, "free_speech") == []
+def test_plan_augmentations_free_speech_empty(base_config):
+    assert aug.plan_augmentations(base_config, "free_speech") == []
 
 
 def _publish_task(db, items: list[repo.TaskItemSpec], config):
