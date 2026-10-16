@@ -158,7 +158,7 @@ def get_published_task(db: Session) -> RecordingTask | None:
 
 
 def task_config(task: RecordingTask) -> TaskConfig:
-    """A migrated row holds {} until the seed transcribes the YAML over it."""
+    """A row migrated before the config column existed holds {} and takes the defaults."""
     return TaskConfig.model_validate(task.config or {})
 
 
@@ -181,7 +181,7 @@ def get_site_settings_row(db: Session) -> SiteSettings | None:
 
 
 def get_site_settings(db: Session) -> SiteSettings:
-    """Defaults when the seed has not run yet, so a read never fails on a missing row."""
+    """Defaults when nothing has been saved yet, so a read never fails on a missing row."""
     row = get_site_settings_row(db)
     if row is not None:
         return row
@@ -281,19 +281,6 @@ def archive_published_tasks(db: Session, *, except_task_id: int) -> int:
         update(RecordingTask)
         .where(RecordingTask.status == TASK_PUBLISHED, RecordingTask.id != except_task_id)
         .values(status=TASK_ARCHIVED)
-    )
-    return int(result.rowcount or 0)
-
-
-def backfill_task_item_id(db: Session, item: RecordingTaskItem) -> int:
-    result = db.execute(
-        update(Recording)
-        .where(
-            Recording.task_item_id.is_(None),
-            Recording.category == item.category,
-            Recording.wake_word == item.text,
-        )
-        .values(task_item_id=item.id)
     )
     return int(result.rowcount or 0)
 

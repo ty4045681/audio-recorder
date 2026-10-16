@@ -1,23 +1,18 @@
 from __future__ import annotations
 
-import logging
 import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
-from typing import Any
 
-from sqlalchemy import Engine, select, text
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.augmentation.audio_aug import registry as aa_registry
-from app.augmentation.recipe import resolve_param_set
 from app.core import config as app_config
-from app.core.config import load_config
 from app.db import repository as repo
 from app.db.models import RecordingTask, RecordingTaskItem, TASK_DRAFT, TASK_PUBLISHED
-from app.db.session import engine as default_engine
 from app.schemas.api import (
     ActiveTaskItem,
     ActiveTaskResponse,
@@ -28,17 +23,8 @@ from app.schemas.api import (
     TaskItemOut,
     TaskSummary,
 )
-from app.schemas.config import (
-    CATEGORY_IDS,
-    CategoryConfig,
-    QualityConfig,
-    SiteSettingsPayload,
-    TaskConfig,
-)
+from app.schemas.config import CATEGORY_IDS, TaskConfig
 
-log = logging.getLogger(__name__)
-
-SEED_TITLE = "Default task"
 NO_TASK = "no_task"
 TASK_COMPLETE = "task_complete"
 LOCK_ATTEMPTS = 3
@@ -358,108 +344,3 @@ def progress_response(db: Session, speaker_id: int) -> ProgressResponse:
             for category, (done, total) in get_speaker_progress(db, speaker_id).items()
         }
     )
-
-
-def _yaml_specs(raw: dict[str, Any]) -> list[repo.TaskItemSpec]:
-    specs: list[repo.TaskItemSpec] = []
-    for category, cfg in raw["categories"].items():
-        repeats = int(cfg["repeats_per_speaker"])
-        for raw_item in cfg["items"]:
-            specs.append(
-                repo.TaskItemSpec(
-                    category=category,
-                    text=str(raw_item["text"]),
-                    repeats=repeats,
-                    sample_audio=raw_item.get("sample_audio") or None,
-                )
-            )
-    return specs
-
-
-def yaml_task_config(raw: dict[str, Any]) -> TaskConfig:
-    """Transcribes the seed YAML; recipe files are inlined so the stored config stands alone."""
-    aug = raw["augmentations"]
-    audio_aug = aug.get("audio_aug") or {}
-    per_category = aug.get("per_category") or {}
-    audio_aug_per_category = audio_aug.get("per_category") or {}
-    enabled = set(aug["enabled_categories"])
-    return TaskConfig(
-        volume_db=[float(v) for v in aug["volume_db"]],
-        pitch_semitones=[int(p) for p in aug["pitch_semitones"]],
-        speed=[float(s) for s in aug["speed"]],
-        clip_after_volume=bool(aug["clip_after_volume"]),
-        quality=QualityConfig.model_validate(raw["quality_check"]),
-        categories={
-            name: CategoryConfig(
-                duration_min=float(block["duration_range"][0]),
-                duration_max=float(block["duration_range"][1]),
-                augment=name in enabled,
-                librosa=list(per_category.get(name, [])),
-                audio_aug={
-                    method: [resolve_param_set(params) for params in param_sets]
-                    for method, param_sets in (audio_aug_per_category.get(name) or {}).items()
-                },
-            )
-            for name, block in raw["categories"].items()
-        },
-    )
-
-
-def yaml_site_settings(raw: dict[str, Any]) -> SiteSettingsPayload:
-    output = raw["output"]
-    return SiteSettingsPayload(
-        sample_rate=int(output["sample_rate"]),
-        channels=int(output["channels"]),
-        bit_depth=int(output["bit_depth"]),
-        history_limit=int(raw["ui"]["history_limit"]),
-    )
-
-
-def seed_published_task(bind: Engine | None = None) -> int:
-    """Fills the first task and the settings row from the YAML once; a second run is inert."""
-    db = Session(bind=bind if bind is not None else default_engine)
-    try:
-        try:
-            acquire_write_lock(db, attempts=1)
-        except OperationalError:
-            log.warning("[SEED] database is locked; another starter owns the seed")
-            return 0
-        task = repo.get_published_task(db)
-        need_task = task is None
-        need_settings = repo.get_site_settings_row(db) is None
-        need_config = not need_task and not task.config
-        if need_task or need_settings or need_config:
-            raw = load_config()
-            if need_settings:
-                repo.create_site_settings(db, yaml_site_settings(raw))
-            if need_task:
-                specs = _yaml_specs(raw)
-                if not specs:
-                    log.warning("[SEED] no categories configured; nothing published")
-                    db.rollback()
-                    return 0
-                task = repo.create_task(
-                    db, title=SEED_TITLE, items=specs, config=yaml_task_config(raw)
-                )
-                task.status = TASK_PUBLISHED
-                task.published_at = datetime.utcnow()
-                db.flush()
-            elif need_config:
-                task.config = yaml_task_config(raw).model_dump(mode="json")
-                db.flush()
-        items = repo.task_items(db, task.id)
-        backfilled = sum(repo.backfill_task_item_id(db, item) for item in items)
-        db.commit()
-        log.info(
-            "[SEED] task %s holds %d items, backfilled %d recordings",
-            task.id,
-            len(items),
-            backfilled,
-        )
-        return backfilled
-    except Exception:
-        db.rollback()
-        log.exception("[SEED] failed; startup continues without a seeded task")
-        return 0
-    finally:
-        db.close()

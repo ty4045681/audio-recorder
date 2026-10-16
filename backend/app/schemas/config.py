@@ -37,7 +37,7 @@ class CategoryConfig(BaseModel):
 
 
 class QualityConfig(BaseModel):
-    """Defaults stand in for a row migrated before the seed transcribed the YAML."""
+    """Defaults for a task row migrated before the config column existed."""
 
     min_peak_dbfs: float = -20.0
     max_peak_dbfs: float = -0.1
@@ -46,7 +46,7 @@ class QualityConfig(BaseModel):
 
 
 class TaskConfig(BaseModel):
-    """Defaults describe the empty config a migrated row holds until the seed fills it."""
+    """The empty config a row migrated before the column existed holds until the admin saves one."""
 
     volume_db: list[float] = []
     pitch_semitones: list[int] = []

@@ -1,12 +1,9 @@
-"""Repository paths, and the one reader for the seed YAML."""
+"""Repository paths."""
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
-
-import yaml
 
 ENV_ROOT = "AUDIO_RECORDER_ROOT"
 
@@ -26,7 +23,6 @@ def project_root(module_dir: Path, env_root: str | None = None) -> Path:
 
 
 PROJECT_ROOT = project_root(Path(__file__).parent, os.environ.get(ENV_ROOT))
-CONFIG_PATH = PROJECT_ROOT / "config" / "wake_words.yaml"
 DATA_DIR = PROJECT_ROOT / "data"
 DB_PATH = DATA_DIR / "app.db"
 RECORD_DATA_DIR = DATA_DIR / "record_data"
@@ -41,9 +37,3 @@ CSV_HEADERS = [
     "原始音频路径", "当前音频路径",
     "时长(s)", "峰值dBFS", "RMS_dBFS",
 ]
-
-
-def load_config(path: Path | None = None) -> dict[str, Any]:
-    """The seed reads the YAML once, here; nothing else opens it."""
-    with open(path or CONFIG_PATH, encoding="utf-8") as f:
-        return yaml.safe_load(f)
